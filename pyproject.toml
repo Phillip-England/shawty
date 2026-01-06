@@ -1,0 +1,15 @@
+[project]
+name = "shawty"
+version = "0.1.0"
+description = "A CLI tool for generating audio and movies"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "edge-tts",
+]
+
+[project.scripts]
+shawty = "shawty.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["shawty*"]
