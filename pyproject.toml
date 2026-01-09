@@ -1,15 +1,13 @@
 [project]
 name = "shawty"
 version = "0.1.0"
-description = "A CLI tool for generating audio and movies"
+description = "CLI tool to generate videos from directory structures using edge-tts and ffmpeg"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 dependencies = [
-    "edge-tts",
+    "typer>=0.9.0",
+    "edge-tts>=6.1.0",
 ]
 
 [project.scripts]
-shawty = "shawty.cli:main"
-
-[tool.setuptools.packages.find]
-include = ["shawty*"]
+shawty = "main:app"
