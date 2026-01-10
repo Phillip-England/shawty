@@ -73,6 +73,7 @@ def create_scene_video(
     audio_path: str,
     output_path: str,
     audio_duration: float,
+    short: bool = False,
 ) -> None:
     """Create a video from images with audio using ffmpeg."""
     if not images:
@@ -90,6 +91,15 @@ def create_scene_video(
 
     # Use fps filter to convert variable frame rate to constant 25fps
     # This ensures proper frame durations for concatenation
+    if short:
+        # 9:16 portrait for shorts (TikTok, YouTube Shorts, Instagram Reels)
+        width, height = 1080, 1920
+    else:
+        # 16:9 landscape for regular videos
+        width, height = 1920, 1080
+
+    video_filter = f"fps=25,scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+
     subprocess.run(
         [
             "ffmpeg",
@@ -98,7 +108,7 @@ def create_scene_video(
             "-safe", "0",
             "-i", concat_file,
             "-i", audio_path,
-            "-vf", "fps=25,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1",
+            "-vf", video_filter,
             "-c:v", "libx264",
             "-pix_fmt", "yuv420p",
             "-c:a", "aac",
@@ -175,6 +185,7 @@ def movie(
     input_dir: Path = typer.Argument(..., help="Input directory with scenes"),
     output: Path = typer.Argument(..., help="Output video file path"),
     voice: str = typer.Option(DEFAULT_VOICE, "--voice", "-v", help="Edge TTS voice to use"),
+    short: bool = typer.Option(False, "--short", "-s", help="Render in 9:16 portrait format for shorts"),
 ) -> None:
     """Generate a movie from a directory structure."""
     if not input_dir.exists():
@@ -228,7 +239,7 @@ def movie(
             # Create scene video
             scene_video = str(temp_path / f"scene_{i}.mp4")
             typer.echo(f"  - Creating scene video...")
-            create_scene_video(images, audio_file, scene_video, audio_duration)
+            create_scene_video(images, audio_file, scene_video, audio_duration, short)
             scene_videos.append(scene_video)
 
         if not scene_videos:
