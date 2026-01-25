@@ -167,7 +167,7 @@ function renderMovie(movie) {
         backgroundPreview.style.display = 'block';
         removeBackgroundBtn.style.display = 'inline-block';
     } else {
-        backgroundFilename.textContent = 'No background audio';
+        backgroundFilename.textContent = 'No audio';
         backgroundPreview.style.display = 'none';
         removeBackgroundBtn.style.display = 'none';
     }
@@ -180,7 +180,7 @@ function renderScenes(scenes) {
     if (scenes.length === 0) {
         scenesList.innerHTML = `
             <div class="empty-state">
-                <p>No scenes yet. Add your first scene!</p>
+                <p>No scenes yet</p>
             </div>
         `;
         return;
@@ -190,13 +190,13 @@ function renderScenes(scenes) {
         <div class="scene-card" data-number="${scene.number}">
             <div class="scene-header">
                 <h4>Scene ${scene.number}</h4>
-                <span class="scene-meta">${scene.images.length} image${scene.images.length !== 1 ? 's' : ''}</span>
-                <span class="expand-icon">&#9660;</span>
+                <span class="scene-meta">${scene.images.length} img</span>
+                <span class="expand-icon">▾</span>
             </div>
             <div class="scene-content">
                 <div class="script-editor">
-                    <label>Script <span class="save-indicator" id="save-indicator-${scene.number}">Saved!</span></label>
-                    <textarea data-scene="${scene.number}" placeholder="Enter the narration text...">${escapeHtml(scene.script)}</textarea>
+                    <label>Script <span class="save-indicator" id="save-indicator-${scene.number}">saved</span></label>
+                    <textarea data-scene="${scene.number}" placeholder="Enter narration...">${escapeHtml(scene.script)}</textarea>
                 </div>
                 <div class="image-gallery">
                     <div class="image-gallery-header">
@@ -206,17 +206,17 @@ function renderScenes(scenes) {
                         ${scene.images.map(img => `
                             <div class="image-item" data-filename="${escapeHtml(img.name)}">
                                 <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.name)}">
-                                <button class="delete-btn" title="Delete image">&times;</button>
+                                <button class="delete-btn" title="Delete">×</button>
                             </div>
                         `).join('')}
                     </div>
                     <div class="dropzone" data-scene="${scene.number}">
-                        <p>Drop images here or click to upload</p>
+                        <p>Drop</p>
                         <input type="file" accept="image/*" multiple>
                     </div>
                 </div>
                 <div class="scene-actions">
-                    <button class="btn btn-danger btn-small delete-scene-btn">Delete Scene</button>
+                    <button class="btn btn-danger btn-small delete-scene-btn">Delete</button>
                 </div>
             </div>
         </div>

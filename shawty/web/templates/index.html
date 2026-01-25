@@ -3,12 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Shawty - Movie Maker</title>
+    <title>Shawty</title>
     <link rel="stylesheet" href="/static/css/app.css">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
 </head>
 <body>
     <header>
-        <h1>Shawty</h1>
+        <h1>SHAWTY</h1>
         <span class="subtitle">Movie Maker</span>
     </header>
 
@@ -30,8 +31,8 @@
                 <button id="back-btn" class="btn btn-secondary">&larr; Back</button>
                 <h2 id="movie-title"></h2>
                 <div class="header-actions">
-                    <button id="generate-btn" class="btn btn-success">Generate Movie</button>
-                    <button id="delete-movie-btn" class="btn btn-danger">Delete Movie</button>
+                    <button id="generate-btn" class="btn btn-success">Generate</button>
+                    <button id="delete-movie-btn" class="btn btn-danger">Delete</button>
                 </div>
             </div>
 
@@ -43,18 +44,18 @@
                         <label>Background Music</label>
                         <div class="background-audio-container">
                             <div id="background-info" class="audio-info">
-                                <span id="background-filename">No background audio</span>
-                                <button id="remove-background-btn" class="btn btn-small btn-danger" style="display: none;">Remove</button>
+                                <span id="background-filename">No audio</span>
+                                <button id="remove-background-btn" class="btn btn-small btn-danger" style="display: none;">×</button>
                             </div>
-                            <label class="file-upload-btn btn btn-secondary">
-                                Upload Audio
+                            <label class="file-upload-btn btn btn-secondary btn-small">
+                                Upload
                                 <input type="file" id="background-upload" accept=".mp3,.wav,.m4a,.aac,.ogg" hidden>
                             </label>
                         </div>
-                        <audio id="background-preview" controls style="display: none; margin-top: 8px; width: 100%;"></audio>
+                        <audio id="background-preview" controls style="display: none;"></audio>
                     </div>
                     <div class="setting-group">
-                        <label for="volume-slider">Background Volume: <span id="volume-value">0.3</span></label>
+                        <label for="volume-slider">Volume: <span id="volume-value" class="mono">0.3</span></label>
                         <input type="range" id="volume-slider" min="0" max="1" step="0.05" value="0.3">
                     </div>
                     <div class="setting-group">
@@ -73,7 +74,7 @@
             <section class="scenes-section">
                 <div class="scenes-header">
                     <h3>Scenes</h3>
-                    <button id="add-scene-btn" class="btn btn-primary">+ Add Scene</button>
+                    <button id="add-scene-btn" class="btn btn-primary btn-small">+ Add Scene</button>
                 </div>
                 <div id="scenes-list" class="scenes-list">
                     <!-- Scene cards inserted here -->
@@ -85,8 +86,8 @@
     <!-- New Movie Modal -->
     <div id="modal-overlay" class="modal-overlay">
         <div class="modal">
-            <h3>Create New Movie</h3>
-            <input type="text" id="new-movie-name" placeholder="Movie name" maxlength="100">
+            <h3>New Movie</h3>
+            <input type="text" id="new-movie-name" placeholder="Enter movie name" maxlength="100">
             <div class="modal-actions">
                 <button id="modal-cancel" class="btn btn-secondary">Cancel</button>
                 <button id="modal-create" class="btn btn-primary">Create</button>
@@ -97,17 +98,17 @@
     <!-- Generation Progress Modal -->
     <div id="generation-modal" class="modal-overlay">
         <div class="modal generation-modal">
-            <h3 id="generation-title">Generating Movie...</h3>
+            <h3 id="generation-title">Generating</h3>
             <div class="progress-container">
+                <span id="progress-percent">0%</span>
                 <div class="progress-bar">
                     <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
                 </div>
-                <span id="progress-percent">0%</span>
             </div>
-            <p id="generation-message" class="generation-message">Starting...</p>
+            <p id="generation-message" class="generation-message">Initializing...</p>
             <div id="generation-result" class="generation-result" style="display: none;">
-                <a id="download-link" href="#" class="btn btn-success" download>Download Movie</a>
-                <video id="preview-video" controls style="display: none; width: 100%; max-height: 300px; margin-top: 12px;"></video>
+                <a id="download-link" href="#" class="btn btn-success" download>Download</a>
+                <video id="preview-video" controls style="display: none;"></video>
             </div>
             <div id="generation-error" class="generation-error" style="display: none;"></div>
             <div class="modal-actions">
