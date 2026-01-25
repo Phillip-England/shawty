@@ -19,6 +19,7 @@ const backgroundFilename = document.getElementById('background-filename');
 const backgroundPreview = document.getElementById('background-preview');
 const removeBackgroundBtn = document.getElementById('remove-background-btn');
 const backgroundUpload = document.getElementById('background-upload');
+const subtitlePosition = document.getElementById('subtitle-position');
 const generateBtn = document.getElementById('generate-btn');
 const generationModal = document.getElementById('generation-modal');
 const generationTitle = document.getElementById('generation-title');
@@ -158,6 +159,7 @@ function renderMovie(movie) {
     // Settings
     volumeSlider.value = movie.settings.background_volume;
     volumeValue.textContent = movie.settings.background_volume;
+    subtitlePosition.value = movie.settings.subtitle_position || 'none';
 
     if (movie.hasBackground) {
         backgroundFilename.textContent = movie.backgroundFile;
@@ -407,6 +409,19 @@ async function updateVolume(volume) {
     }
 }
 
+async function updateSubtitlePosition(position) {
+    if (!currentMovie) return;
+
+    try {
+        await api(`/movies/${encodeURIComponent(currentMovie.name)}/settings`, {
+            method: 'PUT',
+            body: JSON.stringify({ subtitle_position: position }),
+        });
+    } catch (err) {
+        console.error('Failed to update subtitle position:', err);
+    }
+}
+
 // Modal
 function openModal() {
     newMovieName.value = '';
@@ -560,6 +575,10 @@ backgroundUpload.addEventListener('change', () => {
 });
 
 removeBackgroundBtn.addEventListener('click', removeBackground);
+
+subtitlePosition.addEventListener('change', () => {
+    updateSubtitlePosition(subtitlePosition.value);
+});
 
 // Keyboard shortcuts
 document.addEventListener('keydown', (e) => {

@@ -9,6 +9,7 @@ from flask import Blueprint, current_app, jsonify, request
 from shawty.core import (
     AUDIO_EXTENSIONS,
     IMAGE_EXTENSIONS,
+    SUBTITLE_POSITIONS,
     find_background_audio,
     get_images_in_scene,
     get_movie_settings,
@@ -187,6 +188,11 @@ def update_movie_settings(name: str):
 
     if "height" in data:
         current_settings["height"] = int(data["height"])
+
+    if "subtitle_position" in data:
+        pos = str(data["subtitle_position"])
+        if pos in SUBTITLE_POSITIONS:
+            current_settings["subtitle_position"] = pos
 
     save_movie_settings(movie_path, current_settings)
     return jsonify({"settings": current_settings})

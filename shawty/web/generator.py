@@ -121,6 +121,7 @@ def _run_generation(job: GenerationJob) -> None:
         width = settings.get("width", 1080)
         height = settings.get("height", 1920)
         bg_volume = settings.get("background_volume", 0.3)
+        subtitle_position = settings.get("subtitle_position", "none")
 
         scenes = get_scene_directories(movie_path)
         total_scenes = len(scenes)
@@ -150,7 +151,10 @@ def _run_generation(job: GenerationJob) -> None:
                 # Create scene video
                 job.message = f"Scene {scene_num}: Creating video..."
                 scene_video = str(temp_path / f"scene_{i}.mp4")
-                create_scene_video(images, audio_file, scene_video, audio_duration, width, height)
+                create_scene_video(
+                    images, audio_file, scene_video, audio_duration, width, height,
+                    subtitle_text=script_text, subtitle_position=subtitle_position,
+                )
                 scene_videos.append(scene_video)
 
             # Concatenate all scene videos

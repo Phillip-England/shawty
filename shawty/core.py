@@ -11,10 +11,12 @@ import edge_tts
 DEFAULT_VOICE = "en-US-ChristopherNeural"
 DEFAULT_WIDTH = 1080
 DEFAULT_HEIGHT = 1920
+DEFAULT_SUBTITLE_POSITION = "none"
 SETTINGS_FILE = ".shawty.json"
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"}
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".ogg"}
+SUBTITLE_POSITIONS = {"none", "bottom", "middle", "top"}
 
 
 def get_default_settings() -> dict:
@@ -25,6 +27,7 @@ def get_default_settings() -> dict:
         "voice": DEFAULT_VOICE,
         "width": DEFAULT_WIDTH,
         "height": DEFAULT_HEIGHT,
+        "subtitle_position": DEFAULT_SUBTITLE_POSITION,
     }
 
 
@@ -108,6 +111,192 @@ def get_images_in_scene(scene_dir: Path) -> list[Path]:
     return sorted(images, key=lambda x: x.name)
 
 
+def wrap_text(text: str, max_chars_per_line: int) -> str:
+    """Wrap text to fit within max characters per line."""
+    # Normalize whitespace
+    text = " ".join(text.split())
+
+    if len(text) <= max_chars_per_line:
+        return text
+
+    words = text.split()
+    lines = []
+    current_line = []
+    current_length = 0
+
+    for word in words:
+        word_len = len(word)
+        # +1 for space between words
+        if current_length + word_len + (1 if current_line else 0) <= max_chars_per_line:
+            current_line.append(word)
+            current_length += word_len + (1 if len(current_line) > 1 else 0)
+        else:
+            if current_line:
+                lines.append(" ".join(current_line))
+            current_line = [word]
+            current_length = word_len
+
+    if current_line:
+        lines.append(" ".join(current_line))
+
+    return "\n".join(lines)
+
+
+def escape_drawtext(text: str) -> str:
+    """Escape special characters for ffmpeg drawtext filter."""
+    # Escape backslashes first, then other special chars
+    text = text.replace("\\", "\\\\")
+    text = text.replace("'", "\\'")
+    text = text.replace(":", "\\:")
+    text = text.replace("%", "\\%")
+    return text
+
+
+def calculate_subtitle_params(
+    text: str,
+    position: str,
+    width: int,
+    height: int,
+) -> dict | None:
+    """Calculate subtitle parameters based on video dimensions.
+
+    Returns dict with: wrapped_text, fontsize, y_pos, line_spacing
+    or None if subtitles are disabled.
+    """
+    if position == "none" or not text.strip():
+        return None
+
+    # Calculate font size based on video WIDTH to ensure text fits horizontally
+    # Use smaller percentage for portrait videos (width < height)
+    aspect_ratio = width / height
+
+    if aspect_ratio < 1:  # Portrait (e.g., 1080x1920 = 0.56)
+        # Portrait: font is ~4% of width
+        fontsize = max(20, int(width * 0.04))
+        # Estimate chars per line: 85% of width / (fontsize * avg char width ratio)
+        chars_per_line = int((width * 0.85) / (fontsize * 0.55))
+    else:  # Landscape or square
+        # Landscape: font is ~3.5% of height
+        fontsize = max(24, int(height * 0.035))
+        chars_per_line = int((width * 0.85) / (fontsize * 0.55))
+
+    # Ensure reasonable bounds
+    chars_per_line = max(20, min(chars_per_line, 60))
+
+    # Wrap text to fit
+    wrapped_text = wrap_text(text.strip(), chars_per_line)
+
+    # Count lines for positioning
+    num_lines = wrapped_text.count("\n") + 1
+    line_spacing = int(fontsize * 0.3)
+    line_height = fontsize + line_spacing
+    total_text_height = num_lines * line_height
+
+    # Calculate margins based on video dimensions
+    margin_y = int(height * 0.05)  # 5% margin from edges
+
+    # Calculate Y position based on setting
+    if position == "top":
+        y_pos = margin_y
+    elif position == "middle":
+        y_pos = int((height - total_text_height) / 2)
+    else:  # bottom (default)
+        y_pos = int(height - total_text_height - margin_y)
+
+    return {
+        "wrapped_text": wrapped_text,
+        "fontsize": fontsize,
+        "y_pos": y_pos,
+        "line_spacing": line_spacing,
+    }
+
+
+def build_subtitle_filter_with_textfile(
+    text: str,
+    position: str,
+    width: int,
+    height: int,
+) -> tuple[str, list[str]]:
+    """Build ffmpeg drawtext filter for subtitles.
+
+    Uses multiple drawtext filters (one per line) with black background boxes
+    for reliable multi-line rendering.
+
+    Returns (filter_string, list_of_temp_files_to_cleanup).
+    """
+    params = calculate_subtitle_params(text, position, width, height)
+    if params is None:
+        return "", []
+
+    wrapped_text = params["wrapped_text"]
+    fontsize = params["fontsize"]
+    base_y = params["y_pos"]
+    line_spacing = params["line_spacing"]
+    line_height = fontsize + line_spacing
+
+    # Split into lines and create a drawtext filter for each
+    lines = wrapped_text.split("\n")
+    filters = []
+    box_padding = int(fontsize * 0.3)  # Padding around text in the box
+
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+
+        escaped_line = escape_drawtext(line)
+        y_pos = base_y + (i * line_height)
+
+        # Each line gets its own drawtext with a black background box
+        drawtext = (
+            f"drawtext=text='{escaped_line}'"
+            f":fontsize={fontsize}"
+            f":fontcolor=white"
+            f":box=1"
+            f":boxcolor=black@0.75"
+            f":boxborderw={box_padding}"
+            f":x=(w-text_w)/2"
+            f":y={y_pos}"
+        )
+        filters.append(drawtext)
+
+    if not filters:
+        return "", []
+
+    # Chain all drawtext filters together
+    return ",".join(filters), []
+
+
+# Keep this for backwards compatibility / simple cases
+def build_subtitle_filter(
+    text: str,
+    position: str,
+    width: int,
+    height: int,
+) -> str:
+    """Build ffmpeg drawtext filter for subtitles (single line only)."""
+    params = calculate_subtitle_params(text, position, width, height)
+    if params is None:
+        return ""
+
+    # For single-line, just escape and use text parameter
+    single_line = " ".join(params["wrapped_text"].split())
+    escaped_text = escape_drawtext(single_line)
+    box_padding = int(params["fontsize"] * 0.3)
+
+    drawtext = (
+        f"drawtext=text='{escaped_text}'"
+        f":fontsize={params['fontsize']}"
+        f":fontcolor=white"
+        f":box=1"
+        f":boxcolor=black@0.75"
+        f":boxborderw={box_padding}"
+        f":x=(w-text_w)/2"
+        f":y={params['y_pos']}"
+    )
+
+    return drawtext
+
+
 def create_scene_video(
     images: list[Path],
     audio_path: str,
@@ -115,6 +304,8 @@ def create_scene_video(
     audio_duration: float,
     width: int,
     height: int,
+    subtitle_text: str = "",
+    subtitle_position: str = "none",
 ) -> None:
     """Create a video from images with audio using ffmpeg."""
     if not images:
@@ -130,10 +321,18 @@ def create_scene_video(
         f.write(f"file '{images[-1].absolute()}'\n")
         concat_file = f.name
 
+    # Build video filter chain
     video_filter = (
         f"fps=25,scale={width}:{height}:force_original_aspect_ratio=increase,"
         f"crop={width}:{height},setsar=1"
     )
+
+    # Add subtitle filter if enabled (using multiple drawtext filters for multi-line)
+    subtitle_filter, temp_files = build_subtitle_filter_with_textfile(
+        subtitle_text, subtitle_position, width, height
+    )
+    if subtitle_filter:
+        video_filter = f"{video_filter},{subtitle_filter}"
 
     try:
         subprocess.run(
@@ -158,12 +357,19 @@ def create_scene_video(
     except subprocess.CalledProcessError as exc:
         stderr = exc.stderr.strip() if exc.stderr else "No ffmpeg stderr captured."
         raise RuntimeError(f"ffmpeg failed creating scene video:\n{stderr}") from exc
-
-    Path(concat_file).unlink()
+    finally:
+        # Clean up temp files
+        Path(concat_file).unlink(missing_ok=True)
+        for temp_file in temp_files:
+            Path(temp_file).unlink(missing_ok=True)
 
 
 def concatenate_videos(video_paths: list[str], output_path: str) -> None:
-    """Concatenate multiple videos into one."""
+    """Concatenate multiple videos into one.
+
+    Re-encodes audio to prevent skipping/glitches at scene boundaries.
+    Video is copied without re-encoding for speed.
+    """
     with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
         for video in video_paths:
             f.write(f"file '{video}'\n")
@@ -176,7 +382,9 @@ def concatenate_videos(video_paths: list[str], output_path: str) -> None:
             "-f", "concat",
             "-safe", "0",
             "-i", concat_file,
-            "-c", "copy",
+            "-c:v", "copy",      # Copy video (fast, no quality loss)
+            "-c:a", "aac",       # Re-encode audio (fixes boundary glitches)
+            "-b:a", "192k",      # Good audio quality
             output_path,
         ],
         check=True,

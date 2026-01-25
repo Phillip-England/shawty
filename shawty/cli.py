@@ -9,8 +9,10 @@ import typer
 
 from shawty.core import (
     DEFAULT_HEIGHT,
+    DEFAULT_SUBTITLE_POSITION,
     DEFAULT_VOICE,
     DEFAULT_WIDTH,
+    SUBTITLE_POSITIONS,
     add_background_music,
     concatenate_videos,
     create_scene_video,
@@ -45,10 +47,20 @@ def movie(
     bg_volume: float = typer.Option(0.3, "--bg-volume", help="Background music volume (0.0-1.0)"),
     width: int = typer.Option(DEFAULT_WIDTH, "--width", help="Output video width in pixels"),
     height: int = typer.Option(DEFAULT_HEIGHT, "--height", help="Output video height in pixels"),
+    subtitles: str = typer.Option(
+        DEFAULT_SUBTITLE_POSITION,
+        "--subtitles",
+        "-s",
+        help="Subtitle position: none, bottom, middle, or top",
+    ),
 ) -> None:
     """Generate a movie from a directory structure."""
     if not input_dir.exists():
         typer.echo(f"Error: Input directory does not exist: {input_dir}", err=True)
+        raise typer.Exit(1)
+
+    if subtitles not in SUBTITLE_POSITIONS:
+        typer.echo(f"Error: Invalid subtitle position '{subtitles}'. Use: {', '.join(sorted(SUBTITLE_POSITIONS))}", err=True)
         raise typer.Exit(1)
 
     scenes = get_scene_directories(input_dir)
@@ -98,7 +110,10 @@ def movie(
             # Create scene video
             scene_video = str(temp_path / f"scene_{i}.mp4")
             typer.echo("  - Creating scene video...")
-            create_scene_video(images, audio_file, scene_video, audio_duration, width, height)
+            create_scene_video(
+                images, audio_file, scene_video, audio_duration, width, height,
+                subtitle_text=script_text, subtitle_position=subtitles,
+            )
             scene_videos.append(scene_video)
 
         if not scene_videos:
