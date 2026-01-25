@@ -1,12 +1,26 @@
 # -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 datas = []
 binaries = []
 hiddenimports = []
+
+# Collect edge_tts
 tmp_ret = collect_all('edge_tts')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
+# Collect Flask and its dependencies
+tmp_ret = collect_all('flask')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+
+# Collect shawty web static files and templates
+datas += [
+    ('shawty/web/templates', 'shawty/web/templates'),
+    ('shawty/web/static', 'shawty/web/static'),
+]
+
+# Add shawty package
+hiddenimports += ['shawty', 'shawty.cli', 'shawty.core', 'shawty.paths', 'shawty.web', 'shawty.web.app', 'shawty.web.api']
 
 a = Analysis(
     ['main.py'],
@@ -29,7 +43,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='main',
+    name='shawty',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

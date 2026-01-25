@@ -1,0 +1,150 @@
+"""CLI commands for shawty."""
+
+import subprocess
+import tempfile
+import webbrowser
+from pathlib import Path
+
+import typer
+
+from shawty.core import (
+    DEFAULT_HEIGHT,
+    DEFAULT_VOICE,
+    DEFAULT_WIDTH,
+    add_background_music,
+    concatenate_videos,
+    create_scene_video,
+    find_background_audio,
+    generate_audio,
+    get_audio_duration,
+    get_images_in_scene,
+    get_scene_directories,
+)
+from shawty.paths import ensure_movies_directory
+
+app = typer.Typer(help="CLI tool to generate videos using edge-tts and ffmpeg")
+
+
+@app.command()
+def audio(
+    text: str = typer.Argument(..., help="Text to convert to speech"),
+    output: str = typer.Argument(..., help="Output audio file path"),
+    voice: str = typer.Option(DEFAULT_VOICE, "--voice", "-v", help="Edge TTS voice to use"),
+) -> None:
+    """Generate audio from text using edge-tts."""
+    typer.echo(f"Generating audio: {output}")
+    generate_audio(text, output, voice)
+    typer.echo(f"Audio saved to: {output}")
+
+
+@app.command()
+def movie(
+    input_dir: Path = typer.Argument(..., help="Input directory with scenes"),
+    output: Path = typer.Argument(..., help="Output video file path"),
+    voice: str = typer.Option(DEFAULT_VOICE, "--voice", "-v", help="Edge TTS voice to use"),
+    bg_volume: float = typer.Option(0.3, "--bg-volume", help="Background music volume (0.0-1.0)"),
+    width: int = typer.Option(DEFAULT_WIDTH, "--width", help="Output video width in pixels"),
+    height: int = typer.Option(DEFAULT_HEIGHT, "--height", help="Output video height in pixels"),
+) -> None:
+    """Generate a movie from a directory structure."""
+    if not input_dir.exists():
+        typer.echo(f"Error: Input directory does not exist: {input_dir}", err=True)
+        raise typer.Exit(1)
+
+    scenes = get_scene_directories(input_dir)
+    if not scenes:
+        typer.echo("Error: No scene directories found (expected directories named 0, 1, 2, ...)", err=True)
+        raise typer.Exit(1)
+
+    typer.echo(f"Found {len(scenes)} scenes")
+
+    background_audio = find_background_audio(input_dir)
+    if background_audio:
+        typer.echo(f"Found background audio: {background_audio.name}")
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        temp_path = Path(temp_dir)
+        scene_videos: list[str] = []
+
+        for i, scene_dir in enumerate(scenes):
+            typer.echo(f"Processing scene {scene_dir.name}...")
+
+            script_file = scene_dir / "script.txt"
+            if not script_file.exists():
+                typer.echo(f"Warning: No script.txt in scene {scene_dir.name}, skipping", err=True)
+                continue
+
+            script_text = script_file.read_text().strip()
+            if not script_text:
+                typer.echo(f"Warning: Empty script.txt in scene {scene_dir.name}, skipping", err=True)
+                continue
+
+            images = get_images_in_scene(scene_dir)
+            if not images:
+                typer.echo(f"Warning: No images in scene {scene_dir.name}, skipping", err=True)
+                continue
+
+            typer.echo(f"  - Found {len(images)} images")
+
+            # Generate audio from script
+            audio_file = str(temp_path / f"scene_{i}_audio.mp3")
+            typer.echo("  - Generating audio from script...")
+            generate_audio(script_text, audio_file, voice)
+
+            # Get audio duration
+            audio_duration = get_audio_duration(audio_file)
+            typer.echo(f"  - Audio duration: {audio_duration:.2f}s")
+
+            # Create scene video
+            scene_video = str(temp_path / f"scene_{i}.mp4")
+            typer.echo("  - Creating scene video...")
+            create_scene_video(images, audio_file, scene_video, audio_duration, width, height)
+            scene_videos.append(scene_video)
+
+        if not scene_videos:
+            typer.echo("Error: No valid scenes to process", err=True)
+            raise typer.Exit(1)
+
+        # Concatenate all scene videos
+        typer.echo("Concatenating scenes...")
+        if len(scene_videos) == 1:
+            concat_video = scene_videos[0]
+        else:
+            concat_video = str(temp_path / "concat.mp4")
+            concatenate_videos(scene_videos, concat_video)
+
+        # Add background music if available
+        if background_audio:
+            typer.echo("Adding background music...")
+            add_background_music(concat_video, str(background_audio), str(output), bg_volume)
+        else:
+            # Just copy the concatenated video to output
+            subprocess.run(
+                ["ffmpeg", "-y", "-i", concat_video, "-c", "copy", str(output)],
+                check=True,
+                capture_output=True,
+            )
+
+    typer.echo(f"Movie saved to: {output}")
+
+
+@app.command()
+def web(
+    port: int = typer.Option(8765, "--port", "-p", help="Port to run web server on"),
+    no_browser: bool = typer.Option(False, "--no-browser", "-n", help="Don't auto-open browser"),
+    movies_dir: Path = typer.Option(None, "--movies-dir", "-d", help="Custom movies directory"),
+) -> None:
+    """Start the web UI for managing movies."""
+    from shawty.web.app import create_app
+
+    directory = movies_dir if movies_dir else ensure_movies_directory()
+    directory.mkdir(parents=True, exist_ok=True)
+
+    typer.echo(f"Movies directory: {directory}")
+    typer.echo(f"Starting web server at http://localhost:{port}")
+
+    if not no_browser:
+        webbrowser.open(f"http://localhost:{port}")
+
+    flask_app = create_app(movies_directory=directory)
+    flask_app.run(host="127.0.0.1", port=port, debug=False, threaded=True)

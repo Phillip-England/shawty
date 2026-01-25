@@ -7,4 +7,4 @@ clean:
 	rm -rf build dist
 
 install:
-	make build; cd dist; mv main shawty; rm /Users/phillipengland/bin/shawty; mv shawty /Users/phillipengland/bin;
+	make build; rm -f /Users/phillipengland/bin/shawty; mv dist/shawty /Users/phillipengland/bin/
