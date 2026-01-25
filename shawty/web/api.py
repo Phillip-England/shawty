@@ -14,6 +14,8 @@ from shawty.core import (
     get_images_in_scene,
     get_movie_settings,
     get_scene_directories,
+    normalize_scene_directories,
+    reorder_scene_directories,
     save_movie_settings,
 )
 from shawty.web.generator import (
@@ -232,13 +234,49 @@ def delete_scene(name: str, num: int):
         return jsonify({"error": "Invalid movie name"}), 400
 
     movies_dir = get_movies_dir()
-    scene_path = movies_dir / name / str(num)
+    movie_path = movies_dir / name
+    scene_path = movie_path / str(num)
 
     if not scene_path.exists():
         return jsonify({"error": "Scene not found"}), 404
 
     shutil.rmtree(scene_path)
+    normalize_scene_directories(movie_path)
     return jsonify({"deleted": num})
+
+
+@api_bp.route("/movies/<name>/scenes/reorder", methods=["POST"])
+def reorder_scenes(name: str):
+    """Reorder scenes using an explicit list of scene numbers."""
+    if not validate_movie_name(name):
+        return jsonify({"error": "Invalid movie name"}), 400
+
+    movies_dir = get_movies_dir()
+    movie_path = movies_dir / name
+
+    if not movie_path.exists():
+        return jsonify({"error": "Movie not found"}), 404
+
+    data = request.get_json() or {}
+    order = data.get("order")
+    if not isinstance(order, list) or not order:
+        return jsonify({"error": "Order must be a non-empty list"}), 400
+
+    try:
+        ordered_numbers = [int(num) for num in order]
+    except (TypeError, ValueError):
+        return jsonify({"error": "Order must be a list of integers"}), 400
+
+    scenes = get_scene_directories(movie_path)
+    if len(ordered_numbers) != len(scenes):
+        return jsonify({"error": "Order length does not match scene count"}), 400
+
+    try:
+        reorder_scene_directories(movie_path, ordered_numbers)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    return jsonify({"reordered": True})
 
 
 # ===== Scene Content Endpoints =====

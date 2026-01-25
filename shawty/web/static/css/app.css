@@ -625,6 +625,19 @@ input[type="range"]::-moz-range-thumb {
     color: var(--text-bright);
 }
 
+.scene-header .drag-handle {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.625rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    border: 1px dashed var(--smoke);
+    padding: 0.2rem 0.4rem;
+    margin-right: 0.75rem;
+    cursor: grab;
+    user-select: none;
+}
+
 .scene-header .scene-meta {
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.75rem;
@@ -668,6 +681,10 @@ input[type="range"]::-moz-range-thumb {
     border: 1px solid var(--glass-border);
     border-bottom: 1px solid var(--smoke);
     padding: 1rem;
+}
+
+.scene-card.dragging {
+    opacity: 0.6;
 }
 
 .scene-card.expanded .scene-header .expand-icon {

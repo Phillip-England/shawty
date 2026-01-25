@@ -4,6 +4,9 @@
 let currentMovie = null;
 let generationPollInterval = null;
 let currentJobId = null;
+let draggingSceneCard = null;
+let scenesDragSetup = false;
+let expandedScenes = new Set();
 
 // DOM Elements
 const moviesView = document.getElementById('movies-view');
@@ -186,10 +189,14 @@ function renderScenes(scenes) {
         return;
     }
 
-    scenesList.innerHTML = scenes.map(scene => `
-        <div class="scene-card" data-number="${scene.number}">
+    const currentSceneNumbers = new Set(scenes.map(scene => scene.number));
+    expandedScenes = new Set([...expandedScenes].filter(num => currentSceneNumbers.has(num)));
+
+    scenesList.innerHTML = scenes.map((scene, index) => `
+        <div class="scene-card ${expandedScenes.has(scene.number) ? 'expanded' : ''}" data-number="${scene.number}" data-display-index="${index + 1}">
             <div class="scene-header">
-                <h4>Scene ${scene.number}</h4>
+                <span class="drag-handle" title="Drag to reorder" draggable="true">drag</span>
+                <h4>Scene ${index + 1}</h4>
                 <span class="scene-meta">${scene.images.length} img</span>
                 <span class="expand-icon">▾</span>
             </div>
@@ -225,10 +232,21 @@ function renderScenes(scenes) {
     // Setup event handlers for each scene
     scenesList.querySelectorAll('.scene-card').forEach(card => {
         const sceneNum = parseInt(card.dataset.number);
+        const displayIndex = parseInt(card.dataset.displayIndex);
+        const dragHandle = card.querySelector('.drag-handle');
 
         // Toggle expand
         card.querySelector('.scene-header').addEventListener('click', () => {
             card.classList.toggle('expanded');
+            if (card.classList.contains('expanded')) {
+                expandedScenes.add(sceneNum);
+            } else {
+                expandedScenes.delete(sceneNum);
+            }
+        });
+
+        dragHandle.addEventListener('click', (event) => {
+            event.stopPropagation();
         });
 
         // Script auto-save
@@ -253,9 +271,11 @@ function renderScenes(scenes) {
 
         // Delete scene button
         card.querySelector('.delete-scene-btn').addEventListener('click', () => {
-            deleteScene(sceneNum);
+            deleteScene(sceneNum, displayIndex);
         });
     });
+
+    setupSceneReorder();
 }
 
 // Script
@@ -293,9 +313,10 @@ async function addScene() {
     }
 }
 
-async function deleteScene(sceneNum) {
+async function deleteScene(sceneNum, displayIndex) {
     if (!currentMovie) return;
-    if (!confirm(`Delete Scene ${sceneNum}?`)) return;
+    const label = displayIndex || sceneNum;
+    if (!confirm(`Delete Scene ${label}?`)) return;
 
     try {
         await api(`/movies/${encodeURIComponent(currentMovie.name)}/scenes/${sceneNum}`, {
@@ -304,6 +325,95 @@ async function deleteScene(sceneNum) {
         loadMovie(currentMovie.name);
     } catch (err) {
         alert('Failed to delete scene: ' + err.message);
+    }
+}
+
+// Scene Reordering
+function setupSceneReorder() {
+    scenesList.querySelectorAll('.scene-card .drag-handle').forEach(handle => {
+        const card = handle.closest('.scene-card');
+        handle.addEventListener('dragstart', (event) => startSceneDrag(event, card));
+        handle.addEventListener('dragend', endSceneDrag);
+    });
+
+    if (scenesDragSetup) return;
+    scenesDragSetup = true;
+
+    scenesList.addEventListener('dragover', handleSceneDragOver);
+    scenesList.addEventListener('drop', handleSceneDrop);
+}
+
+function startSceneDrag(event, card) {
+    draggingSceneCard = card;
+    card.classList.add('dragging');
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', card.dataset.number);
+}
+
+function endSceneDrag() {
+    if (draggingSceneCard) {
+        draggingSceneCard.classList.remove('dragging');
+        draggingSceneCard = null;
+    }
+}
+
+function handleSceneDragOver(event) {
+    if (!draggingSceneCard) return;
+    event.preventDefault();
+
+    const afterElement = getDragAfterElement(scenesList, event.clientY);
+    if (!afterElement) {
+        scenesList.appendChild(draggingSceneCard);
+        return;
+    }
+
+    if (afterElement !== draggingSceneCard) {
+        scenesList.insertBefore(draggingSceneCard, afterElement);
+    }
+}
+
+function handleSceneDrop(event) {
+    if (!draggingSceneCard) return;
+    event.preventDefault();
+
+    const order = Array.from(scenesList.querySelectorAll('.scene-card'))
+        .map(card => parseInt(card.dataset.number));
+    reorderScenes(order);
+}
+
+function getDragAfterElement(container, y) {
+    const draggableElements = Array.from(
+        container.querySelectorAll('.scene-card:not(.dragging)')
+    );
+
+    return draggableElements.reduce((closest, child) => {
+        const box = child.getBoundingClientRect();
+        const offset = y - box.top - (box.height / 2);
+        if (offset < 0 && offset > closest.offset) {
+            return { offset, element: child };
+        }
+        return closest;
+    }, { offset: Number.NEGATIVE_INFINITY, element: null }).element;
+}
+
+async function reorderScenes(order) {
+    if (!currentMovie) return;
+    if (!Array.isArray(order) || order.length === 0) return;
+    const currentOrder = currentMovie.scenes.map(scene => scene.number);
+    const isSameOrder = order.length === currentOrder.length
+        && order.every((num, index) => num === currentOrder[index]);
+    if (isSameOrder) return;
+
+    try {
+        await api(`/movies/${encodeURIComponent(currentMovie.name)}/scenes/reorder`, {
+            method: 'POST',
+            body: JSON.stringify({ order }),
+        });
+        loadMovie(currentMovie.name);
+    } catch (err) {
+        console.error('Failed to reorder scenes:', err);
+        alert('Failed to reorder scenes: ' + err.message);
+        loadMovie(currentMovie.name);
     }
 }
 

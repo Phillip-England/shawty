@@ -4,6 +4,7 @@ import asyncio
 import json
 import subprocess
 import tempfile
+import uuid
 from pathlib import Path
 
 import edge_tts
@@ -100,6 +101,40 @@ def get_scene_directories(directory: Path) -> list[Path]:
         if item.is_dir() and item.name.isdigit():
             scenes.append(item)
     return sorted(scenes, key=lambda x: int(x.name))
+
+
+def renumber_scene_directories(scene_dirs_in_order: list[Path]) -> None:
+    """Rename scene directories to 0..N-1 in the provided order."""
+    if not scene_dirs_in_order:
+        return
+
+    parent = scene_dirs_in_order[0].parent
+    temp_dirs = []
+
+    for scene_dir in scene_dirs_in_order:
+        temp_name = f".reorder_tmp_{uuid.uuid4().hex}"
+        temp_path = parent / temp_name
+        scene_dir.rename(temp_path)
+        temp_dirs.append(temp_path)
+
+    for index, temp_dir in enumerate(temp_dirs):
+        temp_dir.rename(parent / str(index))
+
+
+def normalize_scene_directories(movie_path: Path) -> None:
+    """Normalize scene directories to contiguous numbering."""
+    scenes = get_scene_directories(movie_path)
+    renumber_scene_directories(scenes)
+
+
+def reorder_scene_directories(movie_path: Path, ordered_numbers: list[int]) -> None:
+    """Reorder scene directories by the provided numeric order."""
+    scenes = {int(scene.name): scene for scene in get_scene_directories(movie_path)}
+    if set(ordered_numbers) != set(scenes.keys()):
+        raise ValueError("Scene order does not match existing scenes")
+
+    ordered_dirs = [scenes[num] for num in ordered_numbers]
+    renumber_scene_directories(ordered_dirs)
 
 
 def get_images_in_scene(scene_dir: Path) -> list[Path]:
