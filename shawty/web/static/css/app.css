@@ -751,6 +751,7 @@ input[type="range"]::-moz-range-thumb {
     color: var(--text-muted);
 }
 
+.media-grid,
 .images-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
@@ -758,7 +759,13 @@ input[type="range"]::-moz-range-thumb {
     margin-bottom: 1rem;
 }
 
-.image-item {
+.media-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.media-preview {
     position: relative;
     aspect-ratio: 9/16;
     border-radius: 2px;
@@ -768,7 +775,7 @@ input[type="range"]::-moz-range-thumb {
     transition: all var(--transition-fast) var(--ease-standard);
 }
 
-.image-item::after {
+.media-preview::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -776,18 +783,23 @@ input[type="range"]::-moz-range-thumb {
     pointer-events: none;
 }
 
-.image-item:hover {
+.media-item:hover .media-preview {
     border-color: var(--crimson-dim);
     box-shadow: 0 0 15px var(--crimson-glow);
 }
 
-.image-item img {
+.media-preview img,
+.media-preview video {
     width: 100%;
     height: 100%;
     object-fit: cover;
 }
 
-.image-item .delete-btn {
+.media-preview video {
+    display: block;
+}
+
+.media-preview .delete-btn {
     position: absolute;
     top: 6px;
     right: 6px;
@@ -812,12 +824,62 @@ input[type="range"]::-moz-range-thumb {
     transition: all var(--transition-fast) var(--ease-standard);
 }
 
-.image-item:hover .delete-btn {
+.media-item:hover .delete-btn {
     opacity: 1;
 }
 
-.image-item .delete-btn:hover {
+.media-preview .delete-btn:hover {
     color: var(--crimson);
+}
+
+.media-badge {
+    position: absolute;
+    left: 6px;
+    bottom: 6px;
+    z-index: 1;
+    font-size: 0.625rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-bright);
+    background: rgba(0, 0, 0, 0.6);
+    padding: 2px 6px;
+    border-radius: 2px;
+}
+
+.media-controls {
+    display: grid;
+    gap: 0.35rem;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+}
+
+.media-controls label {
+    font-size: 0.65rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+}
+
+.media-controls select,
+.media-controls input[type="range"] {
+    width: 100%;
+}
+
+.ducking-control {
+    display: grid;
+    gap: 0.25rem;
+}
+
+.ducking-control.hidden {
+    display: none;
+}
+
+.ducking-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    color: var(--text-ghost);
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────

@@ -8,14 +8,20 @@ from flask import Blueprint, current_app, jsonify, request
 
 from shawty.core import (
     AUDIO_EXTENSIONS,
+    DEFAULT_DUCK_DB,
+    DEFAULT_VIDEO_AUDIO_MODE,
     IMAGE_EXTENSIONS,
     SUBTITLE_POSITIONS,
+    VIDEO_EXTENSIONS,
+    ensure_scene_item_metadata,
     find_background_audio,
-    get_images_in_scene,
     get_movie_settings,
     get_scene_directories,
+    get_scene_items,
+    load_scene_metadata,
     normalize_scene_directories,
     reorder_scene_directories,
+    save_scene_metadata,
     save_movie_settings,
 )
 from shawty.web.generator import (
@@ -48,6 +54,31 @@ def secure_filename(filename: str) -> str:
     # Keep only safe characters
     filename = re.sub(r"[^\w\s.-]", "_", filename)
     return filename
+
+
+def get_scene_items_with_fallback(scene_path: Path) -> list[dict]:
+    """Load scene items and ensure metadata exists."""
+    items = get_scene_items(scene_path)
+    ensure_scene_item_metadata(scene_path, items)
+    return items
+
+
+def generate_unique_filename(scene_path: Path, filename: str) -> str:
+    """Ensure filename is unique in the scene directory."""
+    filename = secure_filename(filename)
+    if not filename:
+        filename = "media"
+
+    base = Path(filename).stem
+    ext = Path(filename).suffix
+    candidate = f"{base}{ext}"
+    counter = 1
+
+    while (scene_path / candidate).exists():
+        candidate = f"{base}_{counter}{ext}"
+        counter += 1
+
+    return candidate
 
 
 # ===== Movies Endpoints =====
@@ -122,15 +153,28 @@ def get_movie(name: str):
     for scene_dir in scenes:
         script_file = scene_dir / "script.txt"
         script_text = script_file.read_text().strip() if script_file.exists() else ""
-        images = get_images_in_scene(scene_dir)
+        items = get_scene_items_with_fallback(scene_dir)
+
+        scene_items = []
+        for item in items:
+            filename = item.get("filename")
+            if not filename:
+                continue
+            item_type = item.get("type", "image")
+            entry = {
+                "type": item_type,
+                "filename": filename,
+                "url": f"/media/{name}/{scene_dir.name}/{filename}",
+            }
+            if item_type == "video":
+                entry["audio_mode"] = item.get("audio_mode", DEFAULT_VIDEO_AUDIO_MODE)
+                entry["duck_db"] = item.get("duck_db", DEFAULT_DUCK_DB)
+            scene_items.append(entry)
 
         scene_list.append({
             "number": int(scene_dir.name),
             "script": script_text,
-            "images": [
-                {"name": img.name, "url": f"/media/{name}/{scene_dir.name}/{img.name}"}
-                for img in images
-            ],
+            "items": scene_items,
         })
 
     return jsonify({
@@ -195,6 +239,18 @@ def update_movie_settings(name: str):
         pos = str(data["subtitle_position"])
         if pos in SUBTITLE_POSITIONS:
             current_settings["subtitle_position"] = pos
+    if "background_duck_db" in data:
+        try:
+            current_settings["background_duck_db"] = float(data["background_duck_db"])
+        except (TypeError, ValueError):
+            pass
+    if "default_frame_length" in data:
+        try:
+            length = float(data["default_frame_length"])
+            if length > 0:
+                current_settings["default_frame_length"] = length
+        except (TypeError, ValueError):
+            pass
 
     save_movie_settings(movie_path, current_settings)
     return jsonify({"settings": current_settings})
@@ -223,6 +279,7 @@ def create_scene(name: str):
 
     scene_path = movie_path / str(next_num)
     scene_path.mkdir()
+    save_scene_metadata(scene_path, {"items": []})
 
     return jsonify({"number": next_num}), 201
 
@@ -320,8 +377,9 @@ def update_script(name: str, num: int):
 
 
 @api_bp.route("/movies/<name>/scenes/<int:num>/images", methods=["POST"])
-def upload_images(name: str, num: int):
-    """Upload images to a scene."""
+@api_bp.route("/movies/<name>/scenes/<int:num>/media", methods=["POST"])
+def upload_media(name: str, num: int):
+    """Upload images or videos to a scene."""
     if not validate_movie_name(name):
         return jsonify({"error": "Invalid movie name"}), 400
 
@@ -332,36 +390,104 @@ def upload_images(name: str, num: int):
         return jsonify({"error": "Scene not found"}), 404
 
     uploaded = []
-    for file in request.files.getlist("images"):
+    files = request.files.getlist("images") + request.files.getlist("media")
+    items = get_scene_items_with_fallback(scene_path)
+    settings = get_movie_settings(movies_dir / name)
+    default_duck_db = settings.get("background_duck_db", DEFAULT_DUCK_DB)
+    metadata = load_scene_metadata(scene_path)
+    metadata["items"] = items
+
+    for file in files:
         if file.filename:
             ext = Path(file.filename).suffix.lower()
-            if ext in IMAGE_EXTENSIONS:
-                # Find next available number
-                existing = list(scene_path.glob("*"))
-                existing_images = [f for f in existing if f.suffix.lower() in IMAGE_EXTENSIONS]
-                next_num = len(existing_images)
-                filename = f"{next_num}{ext}"
+            if ext in IMAGE_EXTENSIONS or ext in VIDEO_EXTENSIONS:
+                filename = generate_unique_filename(scene_path, file.filename)
                 file.save(scene_path / filename)
-                uploaded.append(filename)
 
+                if ext in IMAGE_EXTENSIONS:
+                    item = {"type": "image", "filename": filename}
+                else:
+                    item = {
+                        "type": "video",
+                        "filename": filename,
+                        "audio_mode": DEFAULT_VIDEO_AUDIO_MODE,
+                        "duck_db": default_duck_db,
+                    }
+
+                items.append(item)
+                uploaded.append(item)
+
+    save_scene_metadata(scene_path, metadata)
     return jsonify({"uploaded": uploaded})
 
 
 @api_bp.route("/movies/<name>/scenes/<int:num>/images/<filename>", methods=["DELETE"])
-def delete_image(name: str, num: int, filename: str):
-    """Delete an image from a scene."""
+@api_bp.route("/movies/<name>/scenes/<int:num>/media/<filename>", methods=["DELETE"])
+def delete_media(name: str, num: int, filename: str):
+    """Delete a media item from a scene."""
     if not validate_movie_name(name):
         return jsonify({"error": "Invalid movie name"}), 400
 
     filename = secure_filename(filename)
     movies_dir = get_movies_dir()
-    image_path = movies_dir / name / str(num) / filename
+    scene_path = movies_dir / name / str(num)
+    image_path = scene_path / filename
 
     if not image_path.exists():
-        return jsonify({"error": "Image not found"}), 404
+        return jsonify({"error": "Media not found"}), 404
 
     image_path.unlink()
+    items = get_scene_items_with_fallback(scene_path)
+    metadata = {"items": [item for item in items if item.get("filename") != filename]}
+    save_scene_metadata(scene_path, metadata)
     return jsonify({"deleted": filename})
+
+
+@api_bp.route("/movies/<name>/scenes/<int:num>/items/<filename>", methods=["PUT"])
+def update_scene_item(name: str, num: int, filename: str):
+    """Update metadata for a scene item."""
+    if not validate_movie_name(name):
+        return jsonify({"error": "Invalid movie name"}), 400
+
+    filename = secure_filename(filename)
+    movies_dir = get_movies_dir()
+    scene_path = movies_dir / name / str(num)
+
+    if not scene_path.exists():
+        return jsonify({"error": "Scene not found"}), 404
+
+    data = request.get_json() or {}
+    audio_mode = data.get("audio_mode")
+    duck_db = data.get("duck_db")
+
+    items = get_scene_items_with_fallback(scene_path)
+    metadata = {"items": items}
+    updated = False
+
+    for item in items:
+        if item.get("filename") != filename:
+            continue
+        if item.get("type") != "video":
+            return jsonify({"error": "Item is not a video"}), 400
+        if audio_mode:
+            if audio_mode not in {"full", "muted", "duck"}:
+                return jsonify({"error": "Invalid audio mode"}), 400
+            item["audio_mode"] = audio_mode
+        if duck_db is not None:
+            try:
+                duck_value = float(duck_db)
+            except (TypeError, ValueError):
+                return jsonify({"error": "Invalid duck value"}), 400
+            item["duck_db"] = duck_value
+        updated = True
+        break
+
+    if not updated:
+        return jsonify({"error": "Item not found"}), 404
+
+    metadata["items"] = items
+    save_scene_metadata(scene_path, metadata)
+    return jsonify({"updated": True})
 
 
 # ===== Background Music Endpoints =====

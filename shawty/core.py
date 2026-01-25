@@ -14,10 +14,17 @@ DEFAULT_WIDTH = 1080
 DEFAULT_HEIGHT = 1920
 DEFAULT_SUBTITLE_POSITION = "none"
 SETTINGS_FILE = ".shawty.json"
+DEFAULT_IMAGE_DURATION = 2.5
+DEFAULT_FPS = "30"
+DEFAULT_AUDIO_SAMPLE_RATE = "48000"
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"}
+VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".m4v"}
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".ogg"}
 SUBTITLE_POSITIONS = {"none", "bottom", "middle", "top"}
+SCENE_METADATA_FILE = "scene.json"
+DEFAULT_VIDEO_AUDIO_MODE = "full"
+DEFAULT_DUCK_DB = 12
 
 
 def get_default_settings() -> dict:
@@ -25,6 +32,8 @@ def get_default_settings() -> dict:
     return {
         "version": 1,
         "background_volume": 0.3,
+        "background_duck_db": DEFAULT_DUCK_DB,
+        "default_frame_length": DEFAULT_IMAGE_DURATION,
         "voice": DEFAULT_VOICE,
         "width": DEFAULT_WIDTH,
         "height": DEFAULT_HEIGHT,
@@ -84,6 +93,41 @@ def get_audio_duration(audio_path: str) -> float:
     return float(result.stdout.strip())
 
 
+def get_media_duration(media_path: str) -> float:
+    """Get duration of media file in seconds using ffprobe."""
+    result = subprocess.run(
+        [
+            "ffprobe",
+            "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            media_path,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return float(result.stdout.strip())
+
+
+def video_has_audio(video_path: str) -> bool:
+    """Check whether a video file has an audio stream."""
+    result = subprocess.run(
+        [
+            "ffprobe",
+            "-v", "error",
+            "-select_streams", "a",
+            "-show_entries", "stream=codec_type",
+            "-of", "csv=p=0",
+            video_path,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return bool(result.stdout.strip())
+
+
 def find_background_audio(directory: Path) -> Path | None:
     """Find background audio file in directory."""
     for ext in AUDIO_EXTENSIONS:
@@ -135,6 +179,65 @@ def reorder_scene_directories(movie_path: Path, ordered_numbers: list[int]) -> N
 
     ordered_dirs = [scenes[num] for num in ordered_numbers]
     renumber_scene_directories(ordered_dirs)
+
+
+def load_scene_metadata(scene_dir: Path) -> dict:
+    """Load scene metadata or return an empty structure."""
+    metadata_path = scene_dir / SCENE_METADATA_FILE
+    if not metadata_path.exists():
+        return {"version": 1, "items": []}
+
+    try:
+        with open(metadata_path) as f:
+            data = json.load(f)
+            if isinstance(data, dict) and "items" in data:
+                return data
+    except (json.JSONDecodeError, IOError):
+        pass
+
+    return {"version": 1, "items": []}
+
+
+def save_scene_metadata(scene_dir: Path, metadata: dict) -> None:
+    """Save scene metadata to disk."""
+    metadata_path = scene_dir / SCENE_METADATA_FILE
+    metadata["version"] = 1
+    with open(metadata_path, "w") as f:
+        json.dump(metadata, f, indent=2)
+
+
+def get_scene_items(scene_dir: Path) -> list[dict]:
+    """Get ordered scene items, falling back to files if no metadata exists."""
+    metadata_path = scene_dir / SCENE_METADATA_FILE
+    if metadata_path.exists():
+        metadata = load_scene_metadata(scene_dir)
+        items = metadata.get("items", [])
+        filtered = [item for item in items if isinstance(item, dict) and "filename" in item]
+        if filtered:
+            return filtered
+
+    items = []
+    for item in sorted(scene_dir.iterdir(), key=lambda x: x.name):
+        if not item.is_file():
+            continue
+        if item.suffix.lower() in IMAGE_EXTENSIONS:
+            items.append({"type": "image", "filename": item.name})
+        elif item.suffix.lower() in VIDEO_EXTENSIONS:
+            items.append({
+                "type": "video",
+                "filename": item.name,
+                "audio_mode": DEFAULT_VIDEO_AUDIO_MODE,
+                "duck_db": DEFAULT_DUCK_DB,
+            })
+    return items
+
+
+def ensure_scene_item_metadata(scene_dir: Path, items: list[dict]) -> None:
+    """Persist scene metadata if missing."""
+    metadata_path = scene_dir / SCENE_METADATA_FILE
+    if metadata_path.exists():
+        return
+    save_scene_metadata(scene_dir, {"items": items})
 
 
 def get_images_in_scene(scene_dir: Path) -> list[Path]:
@@ -358,7 +461,7 @@ def create_scene_video(
 
     # Build video filter chain
     video_filter = (
-        f"fps=25,scale={width}:{height}:force_original_aspect_ratio=increase,"
+        f"fps={DEFAULT_FPS},scale={width}:{height}:force_original_aspect_ratio=increase,"
         f"crop={width}:{height},setsar=1"
     )
 
@@ -399,11 +502,280 @@ def create_scene_video(
             Path(temp_file).unlink(missing_ok=True)
 
 
+def create_image_segment(
+    image_path: Path,
+    duration: float,
+    output_path: str,
+    width: int,
+    height: int,
+    fps: str = DEFAULT_FPS,
+) -> None:
+    """Create a video segment from a single image with silent audio."""
+    duration = max(duration, 0.25)
+    video_filter = (
+        f"fps={fps},scale={width}:{height}:force_original_aspect_ratio=increase,"
+        f"crop={width}:{height},setsar=1"
+    )
+
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-loop", "1",
+            "-t", f"{duration:.3f}",
+            "-i", str(image_path),
+            "-f", "lavfi",
+            "-i", f"anullsrc=channel_layout=stereo:sample_rate={DEFAULT_AUDIO_SAMPLE_RATE}",
+            "-vf", video_filter,
+            "-c:v", "libx264",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-ar", DEFAULT_AUDIO_SAMPLE_RATE,
+            "-ac", "2",
+            "-shortest",
+            output_path,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+def create_video_segment(
+    video_path: Path,
+    output_path: str,
+    width: int,
+    height: int,
+    audio_mode: str,
+    extra_duration: float = 0.0,
+) -> None:
+    """Create a normalized video segment with optional muted audio."""
+    video_filter = (
+        f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+        f"crop={width}:{height},setsar=1"
+    )
+    if extra_duration > 0:
+        video_filter = f"{video_filter},tpad=stop_mode=clone:stop_duration={extra_duration:.3f}"
+    has_audio = video_has_audio(str(video_path))
+    muted = audio_mode == "muted" or not has_audio
+
+    if muted:
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-i", str(video_path),
+                "-f", "lavfi",
+                "-i", f"anullsrc=channel_layout=stereo:sample_rate={DEFAULT_AUDIO_SAMPLE_RATE}",
+                "-vf", video_filter,
+                "-c:v", "libx264",
+                "-pix_fmt", "yuv420p",
+                "-c:a", "aac",
+                "-ar", DEFAULT_AUDIO_SAMPLE_RATE,
+                "-ac", "2",
+                "-shortest",
+                output_path,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return
+
+    audio_filters = [f"aresample={DEFAULT_AUDIO_SAMPLE_RATE}"]
+    if extra_duration > 0:
+        audio_filters.append(f"apad=pad_dur={extra_duration:.3f}")
+
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-i", str(video_path),
+            "-vf", video_filter,
+            "-af", ",".join(audio_filters),
+            "-c:v", "libx264",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-ar", DEFAULT_AUDIO_SAMPLE_RATE,
+            "-ac", "2",
+            "-shortest",
+            output_path,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+def add_narration_and_subtitles(
+    video_path: str,
+    narration_audio_path: str,
+    output_path: str,
+    subtitle_text: str,
+    subtitle_position: str,
+    width: int,
+    height: int,
+) -> None:
+    """Mix narration audio into a scene video and render subtitles."""
+    subtitle_filter, temp_files = build_subtitle_filter_with_textfile(
+        subtitle_text, subtitle_position, width, height
+    )
+
+    try:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i", video_path,
+            "-i", narration_audio_path,
+            "-filter_complex",
+            (
+                f"[0:a]aresample={DEFAULT_AUDIO_SAMPLE_RATE}[a0];"
+                f"[1:a]aresample={DEFAULT_AUDIO_SAMPLE_RATE}[a1];"
+                "[a0][a1]amix=inputs=2:duration=longest:dropout_transition=2[aout]"
+            ),
+            "-map", "0:v",
+            "-map", "[aout]",
+            "-c:v", "libx264",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-ar", DEFAULT_AUDIO_SAMPLE_RATE,
+            "-ac", "2",
+        ]
+
+        if subtitle_filter:
+            cmd.extend(["-vf", subtitle_filter])
+
+        cmd.append(output_path)
+
+        subprocess.run(
+            cmd,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        for temp_file in temp_files:
+            Path(temp_file).unlink(missing_ok=True)
+
+
+def create_scene_video_from_items(
+    scene_dir: Path,
+    items: list[dict],
+    narration_audio_path: str | None,
+    output_path: str,
+    width: int,
+    height: int,
+    subtitle_text: str,
+    subtitle_position: str,
+    default_duck_db: float = DEFAULT_DUCK_DB,
+    default_frame_length: float = DEFAULT_IMAGE_DURATION,
+) -> tuple[float, list[tuple[float, float, float]]]:
+    """Create a scene video from mixed media items."""
+    if not items:
+        raise ValueError("No media items provided for scene")
+
+    video_items = [item for item in items if item.get("type") == "video"]
+    image_items = [item for item in items if item.get("type") == "image"]
+
+    video_durations = {}
+    total_video_duration = 0.0
+    for item in video_items:
+        filename = item.get("filename", "")
+        duration = get_media_duration(str(scene_dir / filename))
+        video_durations[filename] = duration
+        total_video_duration += duration
+
+    narration_duration = get_audio_duration(narration_audio_path) if narration_audio_path else 0.0
+    extra_video_duration = 0.0
+    image_duration = 0.0
+    if image_items:
+        if narration_duration > 0:
+            remaining = max(narration_duration - total_video_duration, 0.0)
+            if remaining > 0:
+                image_duration = remaining / len(image_items)
+            else:
+                image_duration = default_frame_length
+        else:
+            image_duration = default_frame_length
+    elif narration_duration > total_video_duration:
+        extra_video_duration = narration_duration - total_video_duration
+
+    duck_intervals: list[tuple[float, float, float]] = []
+    current_time = 0.0
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        temp_path = Path(temp_dir)
+        segments: list[str] = []
+        last_index = len(items) - 1
+        for index, item in enumerate(items):
+            item_type = item.get("type")
+            filename = item.get("filename", "")
+            media_path = scene_dir / filename
+            if not media_path.exists():
+                raise ValueError(f"Missing media file: {filename}")
+            segment_path = str(temp_path / f"segment_{index}.mp4")
+
+            if item_type == "image":
+                duration = image_duration
+                if index == last_index and image_items and narration_duration > total_video_duration:
+                    duration += max(narration_duration - (current_time + duration), 0.0)
+                create_image_segment(media_path, duration, segment_path, width, height, DEFAULT_FPS)
+            elif item_type == "video":
+                audio_mode = item.get("audio_mode", DEFAULT_VIDEO_AUDIO_MODE)
+                base_duration = video_durations.get(filename, 0.0)
+                extra_duration = 0.0
+                if index == last_index and not image_items and extra_video_duration > 0:
+                    extra_duration = extra_video_duration
+                create_video_segment(
+                    media_path,
+                    segment_path,
+                    width,
+                    height,
+                    audio_mode,
+                    extra_duration=extra_duration,
+                )
+                duration = get_media_duration(segment_path)
+
+                if audio_mode == "duck":
+                    duck_db = float(item.get("duck_db", default_duck_db))
+                    duck_intervals.append((current_time, current_time + base_duration, duck_db))
+            else:
+                raise ValueError(f"Unsupported media item type: {item_type}")
+
+            segments.append(segment_path)
+            current_time += duration
+
+        if len(segments) == 1:
+            concat_path = segments[0]
+        else:
+            concat_path = str(temp_path / "scene_concat.mp4")
+            concatenate_videos(segments, concat_path)
+
+        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as out_file:
+            scene_with_audio = out_file.name
+
+        if narration_audio_path:
+            add_narration_and_subtitles(
+                concat_path,
+                narration_audio_path,
+                scene_with_audio,
+                subtitle_text,
+                subtitle_position,
+                width,
+                height,
+            )
+            Path(scene_with_audio).replace(output_path)
+        else:
+            Path(concat_path).replace(output_path)
+
+    return current_time, duck_intervals
+
+
 def concatenate_videos(video_paths: list[str], output_path: str) -> None:
     """Concatenate multiple videos into one.
 
     Re-encodes audio to prevent skipping/glitches at scene boundaries.
-    Video is copied without re-encoding for speed.
+    Video is re-encoded to a consistent frame rate for reliable timing.
     """
     with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
         for video in video_paths:
@@ -417,9 +789,13 @@ def concatenate_videos(video_paths: list[str], output_path: str) -> None:
             "-f", "concat",
             "-safe", "0",
             "-i", concat_file,
-            "-c:v", "copy",      # Copy video (fast, no quality loss)
+            "-vf", f"fps={DEFAULT_FPS}",
+            "-c:v", "libx264",
+            "-pix_fmt", "yuv420p",
             "-c:a", "aac",       # Re-encode audio (fixes boundary glitches)
             "-b:a", "192k",      # Good audio quality
+            "-ar", DEFAULT_AUDIO_SAMPLE_RATE,
+            "-ac", "2",
             output_path,
         ],
         check=True,
@@ -445,14 +821,69 @@ def add_background_music(
             "-i", audio_path,
             "-filter_complex",
             (
-                "[0:a]volume=1.0[voice];"
-                f"[1:a]volume={background_volume}[music];"
+                f"[0:a]aresample={DEFAULT_AUDIO_SAMPLE_RATE},volume=1.0[voice];"
+                f"[1:a]aresample={DEFAULT_AUDIO_SAMPLE_RATE},volume={background_volume}[music];"
                 "[voice][music]amix=inputs=2:duration=first:dropout_transition=2[out]"
             ),
             "-map", "0:v",
             "-map", "[out]",
             "-c:v", "copy",
             "-c:a", "aac",
+            "-ar", DEFAULT_AUDIO_SAMPLE_RATE,
+            "-ac", "2",
+            "-shortest",
+            output_path,
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def build_ducking_volume_expression(
+    base_volume: float,
+    duck_intervals: list[tuple[float, float, float]],
+) -> str:
+    """Build a volume expression with ducking intervals."""
+    expression = f"{base_volume:.4f}"
+    for start, end, duck_db in reversed(duck_intervals):
+        reduction_db = abs(duck_db)
+        duck_multiplier = 10 ** (-reduction_db / 20.0)
+        duck_volume = base_volume * duck_multiplier
+        expression = (
+            f"if(between(t\\,{start:.3f}\\,{end:.3f})\\,{duck_volume:.4f}\\,{expression})"
+        )
+    return expression
+
+
+def add_background_music_with_ducking(
+    video_path: str,
+    audio_path: str,
+    output_path: str,
+    background_volume: float,
+    duck_intervals: list[tuple[float, float, float]],
+) -> None:
+    """Add background music with ducking intervals."""
+    volume_expr = build_ducking_volume_expression(background_volume, duck_intervals)
+
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-i", video_path,
+            "-stream_loop", "-1",
+            "-i", audio_path,
+            "-filter_complex",
+            (
+                f"[1:a]aresample={DEFAULT_AUDIO_SAMPLE_RATE},volume='{volume_expr}'[music];"
+                f"[0:a]aresample={DEFAULT_AUDIO_SAMPLE_RATE}[voice];"
+                "[voice][music]amix=inputs=2:duration=first:dropout_transition=2[out]"
+            ),
+            "-map", "0:v",
+            "-map", "[out]",
+            "-c:v", "copy",
+            "-c:a", "aac",
+            "-ar", DEFAULT_AUDIO_SAMPLE_RATE,
+            "-ac", "2",
             "-shortest",
             output_path,
         ],

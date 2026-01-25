@@ -14,12 +14,13 @@ from shawty.core import (
     DEFAULT_WIDTH,
     SUBTITLE_POSITIONS,
     add_background_music,
+    add_background_music_with_ducking,
     concatenate_videos,
-    create_scene_video,
+    create_scene_video_from_items,
     find_background_audio,
     generate_audio,
     get_audio_duration,
-    get_images_in_scene,
+    get_scene_items,
     get_scene_directories,
 )
 from shawty.paths import ensure_movies_directory
@@ -47,6 +48,12 @@ def movie(
     bg_volume: float = typer.Option(0.3, "--bg-volume", help="Background music volume (0.0-1.0)"),
     width: int = typer.Option(DEFAULT_WIDTH, "--width", help="Output video width in pixels"),
     height: int = typer.Option(DEFAULT_HEIGHT, "--height", help="Output video height in pixels"),
+    duck_db: float = typer.Option(12, "--duck-db", help="Background ducking (dB) for video audio"),
+    default_frame_length: float = typer.Option(
+        2.5,
+        "--default-frame-length",
+        help="Default image duration when no narration (seconds)",
+    ),
     subtitles: str = typer.Option(
         DEFAULT_SUBTITLE_POSITION,
         "--subtitles",
@@ -77,44 +84,53 @@ def movie(
     with tempfile.TemporaryDirectory() as temp_dir:
         temp_path = Path(temp_dir)
         scene_videos: list[str] = []
+        duck_intervals: list[tuple[float, float, float]] = []
+        movie_time_offset = 0.0
 
         for i, scene_dir in enumerate(scenes):
             typer.echo(f"Processing scene {scene_dir.name}...")
 
             script_file = scene_dir / "script.txt"
-            if not script_file.exists():
-                typer.echo(f"Warning: No script.txt in scene {scene_dir.name}, skipping", err=True)
+            script_text = script_file.read_text().strip() if script_file.exists() else ""
+
+            items = get_scene_items(scene_dir)
+            if not items:
+                typer.echo(f"Warning: No media in scene {scene_dir.name}, skipping", err=True)
                 continue
 
-            script_text = script_file.read_text().strip()
-            if not script_text:
-                typer.echo(f"Warning: Empty script.txt in scene {scene_dir.name}, skipping", err=True)
-                continue
+            typer.echo(f"  - Found {len(items)} media items")
 
-            images = get_images_in_scene(scene_dir)
-            if not images:
-                typer.echo(f"Warning: No images in scene {scene_dir.name}, skipping", err=True)
-                continue
+            audio_file = None
+            if script_text:
+                # Generate audio from script
+                audio_file = str(temp_path / f"scene_{i}_audio.mp3")
+                typer.echo("  - Generating audio from script...")
+                generate_audio(script_text, audio_file, voice)
 
-            typer.echo(f"  - Found {len(images)} images")
-
-            # Generate audio from script
-            audio_file = str(temp_path / f"scene_{i}_audio.mp3")
-            typer.echo("  - Generating audio from script...")
-            generate_audio(script_text, audio_file, voice)
-
-            # Get audio duration
-            audio_duration = get_audio_duration(audio_file)
-            typer.echo(f"  - Audio duration: {audio_duration:.2f}s")
+                # Get audio duration
+                audio_duration = get_audio_duration(audio_file)
+                typer.echo(f"  - Audio duration: {audio_duration:.2f}s")
 
             # Create scene video
             scene_video = str(temp_path / f"scene_{i}.mp4")
             typer.echo("  - Creating scene video...")
-            create_scene_video(
-                images, audio_file, scene_video, audio_duration, width, height,
+            scene_duration, scene_duck_intervals = create_scene_video_from_items(
+                scene_dir,
+                items,
+                audio_file,
+                scene_video,
+                width,
+                height,
                 subtitle_text=script_text, subtitle_position=subtitles,
+                default_duck_db=duck_db,
+                default_frame_length=default_frame_length,
             )
             scene_videos.append(scene_video)
+            for start, end, duck_db in scene_duck_intervals:
+                duck_intervals.append(
+                    (start + movie_time_offset, end + movie_time_offset, duck_db)
+                )
+            movie_time_offset += scene_duration
 
         if not scene_videos:
             typer.echo("Error: No valid scenes to process", err=True)
@@ -131,7 +147,16 @@ def movie(
         # Add background music if available
         if background_audio:
             typer.echo("Adding background music...")
-            add_background_music(concat_video, str(background_audio), str(output), bg_volume)
+            if duck_intervals:
+                add_background_music_with_ducking(
+                    concat_video,
+                    str(background_audio),
+                    str(output),
+                    bg_volume,
+                    duck_intervals,
+                )
+            else:
+                add_background_music(concat_video, str(background_audio), str(output), bg_volume)
         else:
             # Just copy the concatenated video to output
             subprocess.run(

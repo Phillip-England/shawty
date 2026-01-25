@@ -11,13 +11,13 @@ from pathlib import Path
 
 from shawty.core import (
     add_background_music,
+    add_background_music_with_ducking,
     concatenate_videos,
-    create_scene_video,
+    create_scene_video_from_items,
     find_background_audio,
     generate_audio,
-    get_audio_duration,
-    get_images_in_scene,
     get_movie_settings,
+    get_scene_items,
     get_scene_directories,
 )
 
@@ -71,16 +71,17 @@ def validate_movie_for_generation(movie_path: Path) -> tuple[bool, str]:
 
     for scene_dir in scenes:
         script_file = scene_dir / "script.txt"
-        if not script_file.exists():
-            return False, f"Scene {scene_dir.name} is missing script.txt"
+        if script_file.exists():
+            script_file.read_text()
 
-        script_text = script_file.read_text().strip()
-        if not script_text:
-            return False, f"Scene {scene_dir.name} has an empty script"
+        items = get_scene_items(scene_dir)
+        if not items:
+            return False, f"Scene {scene_dir.name} has no media items"
 
-        images = get_images_in_scene(scene_dir)
-        if not images:
-            return False, f"Scene {scene_dir.name} has no images"
+        for item in items:
+            filename = item.get("filename")
+            if filename and not (scene_dir / filename).exists():
+                return False, f"Scene {scene_dir.name} is missing media file {filename}"
 
     return True, "Ready to generate"
 
@@ -121,6 +122,8 @@ def _run_generation(job: GenerationJob) -> None:
         width = settings.get("width", 1080)
         height = settings.get("height", 1920)
         bg_volume = settings.get("background_volume", 0.3)
+        default_duck_db = settings.get("background_duck_db", 12)
+        default_frame_length = settings.get("default_frame_length", 2.5)
         subtitle_position = settings.get("subtitle_position", "none")
 
         scenes = get_scene_directories(movie_path)
@@ -130,6 +133,8 @@ def _run_generation(job: GenerationJob) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             scene_videos: list[str] = []
+            duck_intervals: list[tuple[float, float, float]] = []
+            movie_time_offset = 0.0
 
             for i, scene_dir in enumerate(scenes):
                 scene_num = scene_dir.name
@@ -137,25 +142,36 @@ def _run_generation(job: GenerationJob) -> None:
                 job.progress = int((i / total_scenes) * 80)
 
                 script_file = scene_dir / "script.txt"
-                script_text = script_file.read_text().strip()
-                images = get_images_in_scene(scene_dir)
+                script_text = script_file.read_text().strip() if script_file.exists() else ""
+                items = get_scene_items(scene_dir)
 
-                # Generate audio from script
-                job.message = f"Scene {scene_num}: Generating audio..."
-                audio_file = str(temp_path / f"scene_{i}_audio.mp3")
-                generate_audio(script_text, audio_file, voice)
-
-                # Get audio duration
-                audio_duration = get_audio_duration(audio_file)
+                audio_file = None
+                if script_text:
+                    # Generate audio from script
+                    job.message = f"Scene {scene_num}: Generating audio..."
+                    audio_file = str(temp_path / f"scene_{i}_audio.mp3")
+                    generate_audio(script_text, audio_file, voice)
 
                 # Create scene video
                 job.message = f"Scene {scene_num}: Creating video..."
                 scene_video = str(temp_path / f"scene_{i}.mp4")
-                create_scene_video(
-                    images, audio_file, scene_video, audio_duration, width, height,
+                scene_duration, scene_duck_intervals = create_scene_video_from_items(
+                    scene_dir,
+                    items,
+                    audio_file,
+                    scene_video,
+                    width,
+                    height,
                     subtitle_text=script_text, subtitle_position=subtitle_position,
+                    default_duck_db=default_duck_db,
+                    default_frame_length=default_frame_length,
                 )
                 scene_videos.append(scene_video)
+                for start, end, duck_db in scene_duck_intervals:
+                    duck_intervals.append(
+                        (start + movie_time_offset, end + movie_time_offset, duck_db)
+                    )
+                movie_time_offset += scene_duration
 
             # Concatenate all scene videos
             job.message = "Concatenating scenes..."
@@ -175,7 +191,21 @@ def _run_generation(job: GenerationJob) -> None:
             if background_audio:
                 job.message = "Adding background music..."
                 job.progress = 90
-                add_background_music(concat_video, str(background_audio), str(output_path), bg_volume)
+                if duck_intervals:
+                    add_background_music_with_ducking(
+                        concat_video,
+                        str(background_audio),
+                        str(output_path),
+                        bg_volume,
+                        duck_intervals,
+                    )
+                else:
+                    add_background_music(
+                        concat_video,
+                        str(background_audio),
+                        str(output_path),
+                        bg_volume,
+                    )
             else:
                 job.message = "Finalizing..."
                 job.progress = 90

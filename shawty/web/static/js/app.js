@@ -8,6 +8,16 @@ let draggingSceneCard = null;
 let scenesDragSetup = false;
 let expandedScenes = new Set();
 
+function formatDb(value) {
+    const numeric = Math.max(0, Number(value) || 0);
+    return `${numeric} dB`;
+}
+
+function formatSeconds(value) {
+    const numeric = Number(value) || 0;
+    return `${numeric.toFixed(1)}s`;
+}
+
 // DOM Elements
 const moviesView = document.getElementById('movies-view');
 const editorView = document.getElementById('editor-view');
@@ -18,6 +28,10 @@ const modalOverlay = document.getElementById('modal-overlay');
 const newMovieName = document.getElementById('new-movie-name');
 const volumeSlider = document.getElementById('volume-slider');
 const volumeValue = document.getElementById('volume-value');
+const duckSlider = document.getElementById('duck-slider');
+const duckValue = document.getElementById('duck-value');
+const frameLengthSlider = document.getElementById('frame-length-slider');
+const frameLengthValue = document.getElementById('frame-length-value');
 const backgroundFilename = document.getElementById('background-filename');
 const backgroundPreview = document.getElementById('background-preview');
 const removeBackgroundBtn = document.getElementById('remove-background-btn');
@@ -162,6 +176,10 @@ function renderMovie(movie) {
     // Settings
     volumeSlider.value = movie.settings.background_volume;
     volumeValue.textContent = movie.settings.background_volume;
+    duckSlider.value = movie.settings.background_duck_db ?? 12;
+    duckValue.textContent = formatDb(duckSlider.value);
+    frameLengthSlider.value = movie.settings.default_frame_length ?? 2.5;
+    frameLengthValue.textContent = formatSeconds(frameLengthSlider.value);
     subtitlePosition.value = movie.settings.subtitle_position || 'none';
 
     if (movie.hasBackground) {
@@ -192,12 +210,14 @@ function renderScenes(scenes) {
     const currentSceneNumbers = new Set(scenes.map(scene => scene.number));
     expandedScenes = new Set([...expandedScenes].filter(num => currentSceneNumbers.has(num)));
 
-    scenesList.innerHTML = scenes.map((scene, index) => `
+    scenesList.innerHTML = scenes.map((scene, index) => {
+        const sceneItems = Array.isArray(scene.items) ? scene.items : [];
+        return `
         <div class="scene-card ${expandedScenes.has(scene.number) ? 'expanded' : ''}" data-number="${scene.number}" data-display-index="${index + 1}">
             <div class="scene-header">
                 <span class="drag-handle" title="Drag to reorder" draggable="true">drag</span>
                 <h4>Scene ${index + 1}</h4>
-                <span class="scene-meta">${scene.images.length} img</span>
+                <span class="scene-meta">${sceneItems.length} item${sceneItems.length !== 1 ? 's' : ''}</span>
                 <span class="expand-icon">▾</span>
             </div>
             <div class="scene-content">
@@ -207,19 +227,41 @@ function renderScenes(scenes) {
                 </div>
                 <div class="image-gallery">
                     <div class="image-gallery-header">
-                        <label>Images</label>
+                        <label>Media</label>
                     </div>
-                    <div class="images-grid" id="images-${scene.number}">
-                        ${scene.images.map(img => `
-                            <div class="image-item" data-filename="${escapeHtml(img.name)}">
-                                <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.name)}">
-                                <button class="delete-btn" title="Delete">×</button>
+                    <div class="media-grid" id="media-${scene.number}">
+                        ${sceneItems.map(item => `
+                            <div class="media-item" data-filename="${escapeHtml(item.filename)}" data-type="${escapeHtml(item.type)}">
+                                <div class="media-preview">
+                                    ${item.type === 'video' ? `
+                                        <video src="${escapeHtml(item.url)}" muted loop playsinline></video>
+                                    ` : `
+                                        <img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.filename)}">
+                                    `}
+                                    <button class="delete-btn" title="Delete">×</button>
+                                    ${item.type === 'video' ? '<span class="media-badge">video</span>' : ''}
+                                </div>
+                                ${item.type === 'video' ? `
+                                    <div class="media-controls">
+                                        <label>Audio</label>
+                                        <select class="video-audio-mode" data-filename="${escapeHtml(item.filename)}">
+                                            <option value="full" ${item.audio_mode === 'full' ? 'selected' : ''}>Full</option>
+                                            <option value="muted" ${item.audio_mode === 'muted' ? 'selected' : ''}>Muted</option>
+                                            <option value="duck" ${item.audio_mode === 'duck' ? 'selected' : ''}>Duck</option>
+                                        </select>
+                                        <div class="ducking-control ${item.audio_mode === 'duck' ? '' : 'hidden'}" data-filename="${escapeHtml(item.filename)}">
+                                            <label>Ducking</label>
+                                            <input type="range" min="0" max="30" step="1" value="${item.duck_db ?? 12}">
+                                            <span class="ducking-value">${formatDb(item.duck_db ?? 12)}</span>
+                                        </div>
+                                    </div>
+                                ` : ''}
                             </div>
                         `).join('')}
                     </div>
                     <div class="dropzone" data-scene="${scene.number}">
-                        <p>Drop</p>
-                        <input type="file" accept="image/*" multiple>
+                        <p>Drop media</p>
+                        <input type="file" accept="image/*,video/*" multiple>
                     </div>
                 </div>
                 <div class="scene-actions">
@@ -227,7 +269,8 @@ function renderScenes(scenes) {
                 </div>
             </div>
         </div>
-    `).join('');
+    `;
+    }).join('');
 
     // Setup event handlers for each scene
     scenesList.querySelectorAll('.scene-card').forEach(card => {
@@ -261,11 +304,38 @@ function renderScenes(scenes) {
         setupDropzone(card.querySelector('.dropzone'), sceneNum);
 
         // Delete image buttons
-        card.querySelectorAll('.image-item .delete-btn').forEach(btn => {
+        card.querySelectorAll('.media-item .delete-btn').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                const filename = btn.closest('.image-item').dataset.filename;
-                deleteImage(sceneNum, filename);
+                const filename = btn.closest('.media-item').dataset.filename;
+                deleteMedia(sceneNum, filename);
+            });
+        });
+
+        card.querySelectorAll('.video-audio-mode').forEach(select => {
+            select.addEventListener('click', (event) => event.stopPropagation());
+            select.addEventListener('change', () => {
+                const filename = select.dataset.filename;
+                const ducking = select.closest('.media-item').querySelector('.ducking-control');
+                if (select.value === 'duck') {
+                    ducking.classList.remove('hidden');
+                } else {
+                    ducking.classList.add('hidden');
+                }
+                updateSceneItem(sceneNum, filename, { audio_mode: select.value });
+            });
+        });
+
+        card.querySelectorAll('.ducking-control input[type="range"]').forEach(range => {
+            range.addEventListener('click', (event) => event.stopPropagation());
+            range.addEventListener('input', () => {
+                const value = parseInt(range.value, 10);
+                const label = range.closest('.ducking-control').querySelector('.ducking-value');
+                label.textContent = formatDb(value);
+            });
+            range.addEventListener('change', () => {
+                const filename = range.closest('.ducking-control').dataset.filename;
+                updateSceneItem(sceneNum, filename, { duck_db: parseFloat(range.value) });
             });
         });
 
@@ -435,44 +505,58 @@ function setupDropzone(dropzone, sceneNum) {
     dropzone.addEventListener('drop', (e) => {
         e.preventDefault();
         dropzone.classList.remove('dragover');
-        uploadImages(sceneNum, e.dataTransfer.files);
+        uploadMedia(sceneNum, e.dataTransfer.files);
     });
 
     input.addEventListener('change', () => {
         if (input.files.length > 0) {
-            uploadImages(sceneNum, input.files);
+            uploadMedia(sceneNum, input.files);
             input.value = '';
         }
     });
 }
 
-async function uploadImages(sceneNum, files) {
+async function uploadMedia(sceneNum, files) {
     if (!currentMovie || files.length === 0) return;
 
     const formData = new FormData();
     for (const file of files) {
-        formData.append('images', file);
+        formData.append('media', file);
     }
 
     try {
-        await uploadFile(`/movies/${encodeURIComponent(currentMovie.name)}/scenes/${sceneNum}/images`, formData);
+        await uploadFile(`/movies/${encodeURIComponent(currentMovie.name)}/scenes/${sceneNum}/media`, formData);
         loadMovie(currentMovie.name);
     } catch (err) {
-        alert('Failed to upload images: ' + err.message);
+        alert('Failed to upload media: ' + err.message);
     }
 }
 
-async function deleteImage(sceneNum, filename) {
+async function deleteMedia(sceneNum, filename) {
     if (!currentMovie) return;
-    if (!confirm(`Delete image "${filename}"?`)) return;
+    if (!confirm(`Delete media "${filename}"?`)) return;
 
     try {
-        await api(`/movies/${encodeURIComponent(currentMovie.name)}/scenes/${sceneNum}/images/${encodeURIComponent(filename)}`, {
+        await api(`/movies/${encodeURIComponent(currentMovie.name)}/scenes/${sceneNum}/media/${encodeURIComponent(filename)}`, {
             method: 'DELETE',
         });
         loadMovie(currentMovie.name);
     } catch (err) {
-        alert('Failed to delete image: ' + err.message);
+        alert('Failed to delete media: ' + err.message);
+    }
+}
+
+async function updateSceneItem(sceneNum, filename, data) {
+    if (!currentMovie) return;
+    try {
+        await api(`/movies/${encodeURIComponent(currentMovie.name)}/scenes/${sceneNum}/items/${encodeURIComponent(filename)}`, {
+            method: 'PUT',
+            body: JSON.stringify(data),
+        });
+    } catch (err) {
+        console.error('Failed to update scene item:', err);
+        alert('Failed to update scene item: ' + err.message);
+        loadMovie(currentMovie.name);
     }
 }
 
@@ -529,6 +613,32 @@ async function updateSubtitlePosition(position) {
         });
     } catch (err) {
         console.error('Failed to update subtitle position:', err);
+    }
+}
+
+async function updateDuckAmount(value) {
+    if (!currentMovie) return;
+
+    try {
+        await api(`/movies/${encodeURIComponent(currentMovie.name)}/settings`, {
+            method: 'PUT',
+            body: JSON.stringify({ background_duck_db: parseFloat(value) }),
+        });
+    } catch (err) {
+        console.error('Failed to update duck amount:', err);
+    }
+}
+
+async function updateFrameLength(value) {
+    if (!currentMovie) return;
+
+    try {
+        await api(`/movies/${encodeURIComponent(currentMovie.name)}/settings`, {
+            method: 'PUT',
+            body: JSON.stringify({ default_frame_length: parseFloat(value) }),
+        });
+    } catch (err) {
+        console.error('Failed to update frame length:', err);
     }
 }
 
@@ -675,6 +785,26 @@ let volumeDebounce;
 volumeSlider.addEventListener('change', () => {
     clearTimeout(volumeDebounce);
     volumeDebounce = setTimeout(() => updateVolume(volumeSlider.value), 300);
+});
+
+duckSlider.addEventListener('input', () => {
+    duckValue.textContent = formatDb(duckSlider.value);
+});
+
+let duckDebounce;
+duckSlider.addEventListener('change', () => {
+    clearTimeout(duckDebounce);
+    duckDebounce = setTimeout(() => updateDuckAmount(duckSlider.value), 300);
+});
+
+frameLengthSlider.addEventListener('input', () => {
+    frameLengthValue.textContent = formatSeconds(frameLengthSlider.value);
+});
+
+let frameLengthDebounce;
+frameLengthSlider.addEventListener('change', () => {
+    clearTimeout(frameLengthDebounce);
+    frameLengthDebounce = setTimeout(() => updateFrameLength(frameLengthSlider.value), 300);
 });
 
 backgroundUpload.addEventListener('change', () => {
