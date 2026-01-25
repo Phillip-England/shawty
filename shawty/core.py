@@ -631,7 +631,7 @@ def add_narration_and_subtitles(
             (
                 f"[0:a]aresample={DEFAULT_AUDIO_SAMPLE_RATE}[a0];"
                 f"[1:a]aresample={DEFAULT_AUDIO_SAMPLE_RATE}[a1];"
-                "[a0][a1]amix=inputs=2:duration=longest:dropout_transition=2[aout]"
+                "[a0][a1]amix=inputs=2:duration=longest:dropout_transition=2:normalize=0[aout]"
             ),
             "-map", "0:v",
             "-map", "[aout]",
@@ -823,7 +823,7 @@ def add_background_music(
             (
                 f"[0:a]aresample={DEFAULT_AUDIO_SAMPLE_RATE},volume=1.0[voice];"
                 f"[1:a]aresample={DEFAULT_AUDIO_SAMPLE_RATE},volume={background_volume}[music];"
-                "[voice][music]amix=inputs=2:duration=first:dropout_transition=2[out]"
+                "[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[out]"
             ),
             "-map", "0:v",
             "-map", "[out]",
@@ -876,7 +876,7 @@ def add_background_music_with_ducking(
             (
                 f"[1:a]aresample={DEFAULT_AUDIO_SAMPLE_RATE},volume='{volume_expr}'[music];"
                 f"[0:a]aresample={DEFAULT_AUDIO_SAMPLE_RATE}[voice];"
-                "[voice][music]amix=inputs=2:duration=first:dropout_transition=2[out]"
+                "[voice][music]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[out]"
             ),
             "-map", "0:v",
             "-map", "[out]",
