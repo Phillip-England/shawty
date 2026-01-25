@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Shawty - CLI Video Builder</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f6f2eb;
+        --ink: #1c1a18;
+        --muted: #5a4f46;
+        --accent: #b0552a;
+        --panel: #ffffff;
+        --border: #e1d8cd;
+        --code-bg: #f2e7dc;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "Georgia", "Times New Roman", serif;
+        background: radial-gradient(1200px 600px at 10% -10%, #ffe7d6 0%, transparent 60%),
+                    radial-gradient(1000px 600px at 90% 0%, #f2d8c6 0%, transparent 55%),
+                    var(--bg);
+        color: var(--ink);
+      }
+      main {
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 32px 24px 64px;
+      }
+      header {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        padding: 24px;
+        border-radius: 16px;
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.08);
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 2.2rem;
+        letter-spacing: 0.02em;
+      }
+      h2 {
+        margin-top: 32px;
+        font-size: 1.4rem;
+        color: var(--accent);
+      }
+      p, li {
+        line-height: 1.6;
+        color: var(--muted);
+      }
+      code, pre {
+        font-family: "Courier New", Courier, monospace;
+      }
+      pre {
+        background: var(--code-bg);
+        padding: 12px 16px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        overflow-x: auto;
+      }
+      section {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 20px 24px;
+        margin-top: 24px;
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.06);
+      }
+      .grid {
+        display: grid;
+        gap: 16px;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      }
+      .tag {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: #f7dbc5;
+        color: #7a3b1f;
+        font-size: 0.85rem;
+        font-weight: 600;
+      }
+      footer {
+        margin-top: 40px;
+        font-size: 0.9rem;
+        color: var(--muted);
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span class="tag">CLI</span>
+        <h1>Shawty</h1>
+        <p>
+          Generate short-form videos from a directory of scenes using Edge TTS and FFmpeg.
+          Default output is portrait (9:16) for mobile.
+        </p>
+      </header>
+
+      <section>
+        <h2>Prerequisites</h2>
+        <ul>
+          <li>Python 3.13+</li>
+          <li><code>uv</code> installed</li>
+          <li><code>ffmpeg</code> and <code>ffprobe</code> available on your PATH</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Project Structure</h2>
+        <p>Input directory is a list of numbered scene folders. Each scene needs a script and images.</p>
+        <pre><code>input_dir/
+  0/
+    script.txt
+    image-1.jpg
+    image-2.jpg
+  1/
+    script.txt
+    image-1.png
+  background.mp3   (optional)</code></pre>
+      </section>
+
+      <section>
+        <h2>Run the CLI (uv)</h2>
+        <pre><code>uv run shawty movie ./input_dir ./output.mp4</code></pre>
+        <p>
+          Output defaults to portrait 1080x1920. You can override size if needed:
+        </p>
+        <pre><code>uv run shawty movie ./input_dir ./output.mp4 --width 1080 --height 1920</code></pre>
+      </section>
+
+      <section>
+        <h2>Background Music Volume</h2>
+        <p>
+          Set the background audio level with <code>--bg-volume</code> (0.0 to 1.0).
+          Example at 20% volume:
+        </p>
+        <pre><code>uv run shawty movie ./input_dir ./output.mp4 --bg-volume 0.2</code></pre>
+      </section>
+
+      <section>
+        <h2>Build the Binary</h2>
+        <div class="grid">
+          <div>
+            <p>Build with the Makefile (uses uv):</p>
+            <pre><code>make build</code></pre>
+          </div>
+          <div>
+            <p>Clean build artifacts:</p>
+            <pre><code>make clean</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>Notes</h2>
+        <ul>
+          <li>Images are scaled and cropped to fill the portrait frame.</li>
+          <li>Scene audio is generated from <code>script.txt</code> using Edge TTS.</li>
+        </ul>
+      </section>
+
+      <footer>
+        Shawty CLI - generate portrait videos fast.
+      </footer>
+    </main>
+  </body>
+</html>
