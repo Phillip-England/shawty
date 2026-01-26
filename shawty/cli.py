@@ -1,11 +1,41 @@
 """CLI commands for shawty."""
 
+import shutil
 import subprocess
+import sys
 import tempfile
 import webbrowser
 from pathlib import Path
 
 import typer
+
+
+def check_ffmpeg() -> None:
+    """Check if ffmpeg is installed and provide installation instructions if not."""
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+        typer.echo("Error: ffmpeg is not installed or not in PATH.", err=True)
+        typer.echo("", err=True)
+        typer.echo("Please install ffmpeg:", err=True)
+        typer.echo("", err=True)
+
+        # Detect OS and provide specific instructions
+        if sys.platform == "darwin":
+            typer.echo("  macOS (Homebrew):", err=True)
+            typer.echo("    brew install ffmpeg", err=True)
+        elif sys.platform == "linux":
+            typer.echo("  Ubuntu/Debian:", err=True)
+            typer.echo("    sudo apt install ffmpeg", err=True)
+            typer.echo("", err=True)
+            typer.echo("  Fedora:", err=True)
+            typer.echo("    sudo dnf install ffmpeg", err=True)
+            typer.echo("", err=True)
+            typer.echo("  Arch:", err=True)
+            typer.echo("    sudo pacman -S ffmpeg", err=True)
+        else:
+            typer.echo("  Download from: https://ffmpeg.org/download.html", err=True)
+
+        typer.echo("", err=True)
+        raise typer.Exit(1)
 
 from shawty.core import (
     DEFAULT_HEIGHT,
@@ -35,6 +65,7 @@ def audio(
     voice: str = typer.Option(DEFAULT_VOICE, "--voice", "-v", help="Edge TTS voice to use"),
 ) -> None:
     """Generate audio from text using edge-tts."""
+    check_ffmpeg()
     typer.echo(f"Generating audio: {output}")
     generate_audio(text, output, voice)
     typer.echo(f"Audio saved to: {output}")
@@ -62,6 +93,7 @@ def movie(
     ),
 ) -> None:
     """Generate a movie from a directory structure."""
+    check_ffmpeg()
     if not input_dir.exists():
         typer.echo(f"Error: Input directory does not exist: {input_dir}", err=True)
         raise typer.Exit(1)
@@ -175,6 +207,7 @@ def web(
     movies_dir: Path = typer.Option(None, "--movies-dir", "-d", help="Custom movies directory"),
 ) -> None:
     """Start the web UI for managing movies."""
+    check_ffmpeg()
     from shawty.web.app import create_app
 
     directory = movies_dir if movies_dir else ensure_movies_directory()
