@@ -565,6 +565,35 @@ input[type="range"]::-moz-range-thumb {
     cursor: pointer;
 }
 
+/* Checkbox Label */
+.checkbox-label {
+    display: flex !important;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    text-transform: none !important;
+}
+
+.checkbox-label input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--crimson);
+    cursor: pointer;
+}
+
+.checkbox-label span {
+    font-size: 0.875rem;
+    color: var(--text-bright);
+}
+
+.setting-hint {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
 /* ─────────────────────────────────────────────────────────────────────────────
    Scenes Section
    ───────────────────────────────────────────────────────────────────────────── */

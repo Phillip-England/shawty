@@ -252,6 +252,9 @@ def update_movie_settings(name: str):
         except (TypeError, ValueError):
             pass
 
+    if "finish_loop" in data:
+        current_settings["finish_loop"] = bool(data["finish_loop"])
+
     save_movie_settings(movie_path, current_settings)
     return jsonify({"settings": current_settings})
 

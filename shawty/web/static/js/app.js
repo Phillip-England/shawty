@@ -37,6 +37,7 @@ const backgroundPreview = document.getElementById('background-preview');
 const removeBackgroundBtn = document.getElementById('remove-background-btn');
 const backgroundUpload = document.getElementById('background-upload');
 const subtitlePosition = document.getElementById('subtitle-position');
+const finishLoopCheckbox = document.getElementById('finish-loop-checkbox');
 const generateBtn = document.getElementById('generate-btn');
 const generationModal = document.getElementById('generation-modal');
 const generationTitle = document.getElementById('generation-title');
@@ -181,6 +182,7 @@ function renderMovie(movie) {
     frameLengthSlider.value = movie.settings.default_frame_length ?? 2.5;
     frameLengthValue.textContent = formatSeconds(frameLengthSlider.value);
     subtitlePosition.value = movie.settings.subtitle_position || 'none';
+    finishLoopCheckbox.checked = movie.settings.finish_loop || false;
 
     if (movie.hasBackground) {
         backgroundFilename.textContent = movie.backgroundFile;
@@ -642,6 +644,19 @@ async function updateFrameLength(value) {
     }
 }
 
+async function updateFinishLoop(checked) {
+    if (!currentMovie) return;
+
+    try {
+        await api(`/movies/${encodeURIComponent(currentMovie.name)}/settings`, {
+            method: 'PUT',
+            body: JSON.stringify({ finish_loop: checked }),
+        });
+    } catch (err) {
+        console.error('Failed to update finish loop:', err);
+    }
+}
+
 // Modal
 function openModal() {
     newMovieName.value = '';
@@ -818,6 +833,10 @@ removeBackgroundBtn.addEventListener('click', removeBackground);
 
 subtitlePosition.addEventListener('change', () => {
     updateSubtitlePosition(subtitlePosition.value);
+});
+
+finishLoopCheckbox.addEventListener('change', () => {
+    updateFinishLoop(finishLoopCheckbox.checked);
 });
 
 // Keyboard shortcuts

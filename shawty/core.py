@@ -38,6 +38,7 @@ def get_default_settings() -> dict:
         "width": DEFAULT_WIDTH,
         "height": DEFAULT_HEIGHT,
         "subtitle_position": DEFAULT_SUBTITLE_POSITION,
+        "finish_loop": False,
     }
 
 
@@ -803,6 +804,48 @@ def concatenate_videos(video_paths: list[str], output_path: str) -> None:
     )
 
     Path(concat_file).unlink()
+
+
+def extend_video_to_duration(
+    video_path: str,
+    output_path: str,
+    target_duration: float,
+) -> None:
+    """Extend a video to a target duration by freezing the last frame.
+
+    If the video is already longer than or equal to the target duration,
+    the video is copied as-is.
+    """
+    current_duration = get_media_duration(video_path)
+    if current_duration >= target_duration:
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", video_path, "-c", "copy", output_path],
+            check=True,
+            capture_output=True,
+        )
+        return
+
+    extra_duration = target_duration - current_duration
+
+    # Use tpad to freeze the last frame for the remaining duration
+    # Also pad audio with silence to match
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-i", video_path,
+            "-vf", f"tpad=stop_mode=clone:stop_duration={extra_duration:.3f}",
+            "-af", f"apad=pad_dur={extra_duration:.3f}",
+            "-c:v", "libx264",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-ar", DEFAULT_AUDIO_SAMPLE_RATE,
+            "-ac", "2",
+            output_path,
+        ],
+        check=True,
+        capture_output=True,
+    )
 
 
 def add_background_music(

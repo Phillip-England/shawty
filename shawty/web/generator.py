@@ -14,8 +14,11 @@ from shawty.core import (
     add_background_music_with_ducking,
     concatenate_videos,
     create_scene_video_from_items,
+    extend_video_to_duration,
     find_background_audio,
     generate_audio,
+    get_audio_duration,
+    get_media_duration,
     get_movie_settings,
     get_scene_items,
     get_scene_directories,
@@ -125,6 +128,7 @@ def _run_generation(job: GenerationJob) -> None:
         default_duck_db = settings.get("background_duck_db", 12)
         default_frame_length = settings.get("default_frame_length", 2.5)
         subtitle_position = settings.get("subtitle_position", "none")
+        finish_loop = settings.get("finish_loop", False)
 
         scenes = get_scene_directories(movie_path)
         total_scenes = len(scenes)
@@ -182,6 +186,17 @@ def _run_generation(job: GenerationJob) -> None:
             else:
                 concat_video = str(temp_path / "concat.mp4")
                 concatenate_videos(scene_videos, concat_video)
+
+            # Extend video to match background audio if finish_loop is enabled
+            if finish_loop and background_audio:
+                job.message = "Finishing loop..."
+                job.progress = 87
+                bg_duration = get_audio_duration(str(background_audio))
+                video_duration = get_media_duration(concat_video)
+                if video_duration < bg_duration:
+                    extended_video = str(temp_path / "extended.mp4")
+                    extend_video_to_duration(concat_video, extended_video, bg_duration)
+                    concat_video = extended_video
 
             # Determine output path
             output_filename = f"{job.movie_name}.mp4"
